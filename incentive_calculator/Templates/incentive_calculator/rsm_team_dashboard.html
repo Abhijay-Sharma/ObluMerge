@@ -1,277 +1,593 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RSM Team Performance Dashboard</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSM Team Performance Dashboard</title>
 
-<style>
-    :root {
-        --bg-color: #0a0a0a;
-        --card-bg: #151515;
-        --text-main: #e0e0e0;
-        --text-white: #ffffff;
-        --heading-green: #00ff99;
-        --asm-blue: #00ccff;
-        --border-color: #333;
-        --filter-input-bg: #222;
-        --table-header-bg: #1a1a1a;
-        --table-row-hover: #1c1c1c;
-        --payable-green: #00ff99;
-        --pending-yellow: #ffd54d; /* Changed to Yellow for distinction */
-        --triggered-red: #ff4d4d;    /* Red for Blocked */
-        --muted-gray: #888;
-        --shadow: rgba(0,0,0,0.5);
-    }
+    <style>
+        :root {
+            --bg-color: #0a0a0a;
+            --card-bg: #151515;
+            --text-main: #e0e0e0;
+            --text-white: #ffffff;
+            --heading-green: #00ff99;
+            --asm-blue: #00ccff;
+            --border-color: #333;
+            --filter-input-bg: #222;
+            --table-header-bg: #1a1a1a;
+            --table-row-hover: #1c1c1c;
+            --payable-green: #00ff99;
+            --pending-yellow: #ffd54d;
+            /* Changed to Yellow for distinction */
+            --triggered-red: #ff4d4d;
+            /* Red for Blocked */
+            --muted-gray: #888;
+            --shadow: rgba(0, 0, 0, 0.5);
+        }
 
-    body.light-mode {
-        --bg-color: #f0f2f5;
-        --card-bg: #ffffff;
-        --text-main: #000000;
-        --text-white: #000000;
-        --heading-green: #000000;
-        --asm-blue: #000000;
-        --border-color: #dddddd;
-        --filter-input-bg: #ffffff;
-        --table-header-bg: #f8f9fa;
-        --table-row-hover: #f1f3f5;
-        --payable-green: #000000;
-        --pending-yellow: #000000;
-        --triggered-red: #ff0000;
-        --muted-gray: #444444;
-        --shadow: rgba(0,0,0,0.05);
-    }
+        body.light-mode {
+            --bg-color: #f0f2f5;
+            --card-bg: #ffffff;
+            --text-main: #000000;
+            --text-white: #000000;
+            --heading-green: #000000;
+            --asm-blue: #000000;
+            --border-color: #dddddd;
+            --filter-input-bg: #ffffff;
+            --table-header-bg: #f8f9fa;
+            --table-row-hover: #f1f3f5;
+            --payable-green: #000000;
+            --pending-yellow: #000000;
+            --triggered-red: #ff0000;
+            --muted-gray: #444444;
+            --shadow: rgba(0, 0, 0, 0.05);
+        }
 
-    body {
-        background: var(--bg-color); color: var(--text-main);
-        font-family: 'Segoe UI', Roboto, sans-serif;
-        padding: 20px; margin: 0; line-height: 1.4;
-        transition: background 0.3s;
-    }
+        body {
+            background: var(--bg-color);
+            color: var(--text-main);
+            font-family: 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            margin: 0;
+            line-height: 1.4;
+            transition: background 0.3s;
+        }
 
-    .container { max-width: 1450px; margin: 0 auto; }
+        .container {
+            max-width: 1450px;
+            margin: 0 auto;
+        }
 
-    .header-flex {
-        display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;
-    }
+        .header-flex {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
 
-    #theme-toggle {
-        background: var(--text-main); color: var(--bg-color);
-        border: none; padding: 10px 18px; border-radius: 8px;
-        font-weight: bold; cursor: pointer; text-transform: uppercase; font-size: 11px;
-    }
+        #theme-toggle {
+            background: var(--text-main);
+            color: var(--bg-color);
+            border: none;
+            padding: 10px 18px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+            font-size: 11px;
+        }
 
-    .card {
-        background: var(--card-bg); border: 1px solid var(--border-color);
-        border-radius: 12px; padding: 20px; margin-bottom: 20px;
-        box-shadow: 0 4px 15px var(--shadow);
-    }
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 15px var(--shadow);
+        }
 
-    /* FILTERS */
-    .filter-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .filter-form select, .filter-form input {
-        background: var(--filter-input-bg); border: 1px solid var(--border-color); color: var(--text-main);
-        padding: 10px 15px; border-radius: 8px; font-size: 14px; outline: none;
-    }
-    .filter-form button {
-        background: var(--heading-green); color: #000; font-weight: bold;
-        border: none; cursor: pointer; padding: 10px 20px; border-radius: 8px;
-    }
-    body.light-mode .filter-form button { background: #000; color: #fff; }
+        /* FILTERS */
+        .filter-form {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
 
-    /* RSM MAIN CARD */
-    .rsm-main-card {
-        display: flex; justify-content: space-between; border-left: 6px solid var(--heading-green);
-    }
-    .rsm-total-box h1 { font-size: 42px; margin: 10px 0; color: var(--text-white); letter-spacing: -1px; }
+        .filter-form select,
+        .filter-form input {
+            background: var(--filter-input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 10px 15px;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+        }
 
-    .team-summary-box { flex: 1; border-left: 1px solid var(--border-color); padding-left: 40px; margin-left: 40px; }
-    .summary-item { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; }
-    .summary-item b { color: var(--text-white); }
+        .filter-form button {
+            background: var(--heading-green);
+            color: #000;
+            font-weight: bold;
+            border: none;
+            cursor: pointer;
+            padding: 10px 20px;
+            border-radius: 8px;
+        }
 
-    /* ASM SECTIONS */
-    .asm-card { padding: 0; overflow: hidden; margin-top: 30px; }
-    .asm-header {
-        background: var(--table-header-bg); padding: 20px;
-        display: flex; justify-content: space-between; align-items: center;
-        border-bottom: 1px solid var(--border-color);
-    }
-    .asm-name { font-size: 24px; font-weight: bold; color: var(--asm-blue); margin: 0; }
+        body.light-mode .filter-form button {
+            background: #000;
+            color: #fff;
+        }
 
-    .cat-pill {
-        background: var(--filter-input-bg); border: 1px solid var(--border-color);
-        padding: 4px 12px; border-radius: 6px; font-size: 12px; margin-right: 8px;
-    }
+        /* RSM MAIN CARD */
+        .rsm-main-card {
+            display: flex;
+            justify-content: space-between;
+            border-left: 6px solid var(--heading-green);
+        }
 
-    /* TABLE UI FIX */
-    .table-container { width: 100%; overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; }
+        .rsm-total-box h1 {
+            font-size: 42px;
+            margin: 10px 0;
+            color: var(--text-white);
+            letter-spacing: -1px;
+        }
 
-    thead th {
-        background: var(--table-header-bg);
-        color: var(--muted-gray);
-        font-size: 11px;
-        text-transform: uppercase;
-        padding: 15px 20px;
-        text-align: left;
-        border-bottom: 2px solid var(--border-color);
-        white-space: nowrap;
-    }
+        .team-summary-box {
+            flex: 1;
+            border-left: 1px solid var(--border-color);
+            padding-left: 40px;
+            margin-left: 40px;
+        }
 
-    td {
-        padding: 15px 20px;
-        border-bottom: 1px solid var(--border-color);
-        font-size: 14px;
-        color: var(--text-main);
-    }
+        .summary-item {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 14px;
+        }
 
-    tr:hover { background: var(--table-row-hover); }
+        .summary-item b {
+            color: var(--text-white);
+        }
 
-    /* BADGES */
-    .status-badge {
-        font-size: 9px;
-        font-weight: 800;
-        padding: 2px 5px;
-        border-radius: 4px;
-        margin-left: 8px;
-        vertical-align: middle;
-        text-transform: uppercase;
-    }
-    .badge-pending { border: 1px solid var(--pending-yellow); color: var(--pending-yellow); }
-    .badge-triggered { border: 1px solid var(--triggered-red); color: var(--triggered-red); }
+        /* ASM SECTIONS */
+        .asm-card {
+            padding: 0;
+            overflow: hidden;
+            margin-top: 30px;
+        }
 
-    /* ALIGNMENT HELPERS */
-    .text-center { text-align: center; }
-    .text-right { text-align: right; }
-    .text-payable { color: var(--payable-green) !important; font-weight: bold; }
-    .text-pending { color: var(--pending-yellow) !important; font-weight: bold; }
-    .text-triggered { color: var(--triggered-red) !important; font-weight: bold; }
+        .asm-header {
+            background: var(--table-header-bg);
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border-color);
+        }
 
-    @media (max-width: 900px) {
-        .rsm-main-card { flex-direction: column; border-left: none; border-top: 6px solid var(--heading-green); }
-        .team-summary-box { border-left: none; padding-left: 0; margin-left: 0; margin-top: 20px; border-top: 1px solid var(--border-color); padding-top: 20px; }
-    }
-</style>
+        .asm-name {
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--asm-blue);
+            margin: 0;
+        }
+
+        .cat-pill {
+            background: var(--filter-input-bg);
+            border: 1px solid var(--border-color);
+            padding: 4px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            margin-right: 8px;
+        }
+
+        /* TABLE UI FIX */
+        .table-container {
+            width: 100%;
+            max-height: 70vh;
+            overflow: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        table {
+            width: 100%;
+            min-width: 700px;
+            border-collapse: collapse;
+        }
+
+        thead th {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background: var(--table-header-bg);
+            color: var(--muted-gray);
+            font-size: 11px;
+            text-transform: uppercase;
+            padding: 15px 20px;
+            text-align: left;
+            border-bottom: 2px solid var(--border-color);
+            white-space: nowrap;
+        }
+
+        td {
+            padding: 15px 20px;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 14px;
+            color: var(--text-main);
+        }
+
+        tr:hover {
+            background: var(--table-row-hover);
+        }
+
+        /* BADGES */
+        .status-badge {
+            font-size: 9px;
+            font-weight: 800;
+            padding: 2px 5px;
+            border-radius: 4px;
+            margin-left: 8px;
+            vertical-align: middle;
+            text-transform: uppercase;
+        }
+
+        .badge-pending {
+            border: 1px solid var(--pending-yellow);
+            color: var(--pending-yellow);
+        }
+
+        .badge-triggered {
+            border: 1px solid var(--triggered-red);
+            color: var(--triggered-red);
+        }
+
+        /* ALIGNMENT HELPERS */
+        .text-center {
+            text-align: center;
+        }
+
+        .text-right {
+            text-align: right;
+        }
+
+        .text-payable {
+            color: var(--payable-green) !important;
+            font-weight: bold;
+        }
+
+        .text-pending {
+            color: var(--pending-yellow) !important;
+            font-weight: bold;
+        }
+
+        .text-triggered {
+            color: var(--triggered-red) !important;
+            font-weight: bold;
+        }
+
+        @media (max-width: 900px) {
+            body {
+                padding: 10px;
+            }
+
+            .header-flex {
+                flex-wrap: wrap;
+                gap: 10px;
+            }
+
+            .header-flex h2 {
+                font-size: 18px;
+            }
+
+            .card {
+                padding: 14px;
+            }
+
+            .filter-form {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .filter-form > div {
+                width: 100%;
+                justify-content: space-between;
+            }
+
+            .filter-form select,
+            .filter-form input,
+            .filter-form button {
+                width: 100%;
+                box-sizing: border-box;
+            }
+
+            .rsm-main-card {
+                flex-direction: column;
+                border-left: none;
+                border-top: 6px solid var(--heading-green);
+            }
+
+            .rsm-total-box h1 {
+                font-size: 28px;
+            }
+
+            .team-summary-box {
+                border-left: none;
+                padding-left: 0;
+                margin-left: 0;
+                margin-top: 20px;
+                border-top: 1px solid var(--border-color);
+                padding-top: 20px;
+            }
+
+            .asm-header {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 12px;
+                padding: 14px;
+            }
+
+            .asm-header .text-right {
+                text-align: left;
+                width: 100%;
+                border-top: 1px dashed var(--border-color);
+                padding-top: 10px;
+            }
+
+            .asm-name {
+                font-size: 20px;
+            }
+
+            .table-container {
+                max-height: 60vh;
+            }
+
+            thead th,
+            td {
+                padding: 10px 12px;
+                font-size: 12.5px;
+            }
+        }
+    </style>
 </head>
+
 <body>
+{% include "incentive_calculator/_sidebar_nav.html" %}
 
-<div class="container">
-    <div class="header-flex">
-        <h2 style="color: var(--text-white); margin:0;">RSM Team Performance Dashboard</h2>
-        <button id="theme-toggle" onclick="toggleTheme()">Switch Theme</button>
-    </div>
-
-
-    <!-- 1. FILTERS -->
-     <div class="card">
-        <form method="get" class="filter-form">
-            <select name="rsm" required>
-                <option value="">-- Select RSM --</option>
-                {% for r in rsms %}
-                <option value="{{ r.id }}" {% if selected_rsm.id == r.id %}selected{% endif %}>{{ r.name }}</option>
-                {% endfor %}
-            </select>
-            <input type="month" name="month_picker" value="{{ year }}-{{ month|stringformat:'02d' }}" required>
-            <button type="submit">GENERATE REPORT</button>
-        </form>
-    </div>
-
-    {% if selected_rsm %}
-    <!-- 2. SUMMARY CARD -->
-    <div class="card rsm-main-card">
-        <div class="rsm-total-box">
-            <span style="color: var(--muted-gray); font-size: 14px;">Grand Potential Incentive for <b>{{ selected_rsm.name }}</b></span>
-            <h1>₹{{ grand_rsm_potential|floatformat:2 }}</h1>
-            <div style="font-size: 13px; margin-top: 10px; display: flex; gap: 20px; flex-wrap: wrap;">
-                <span>Payable: <span class="text-payable">₹{{ grand_rsm_paid|floatformat:2 }}</span></span>
-                <span>Pending: <span class="text-pending">₹{{ grand_rsm_pending|floatformat:2 }}</span></span>
-                <span>Triggered Off: <span class="text-triggered">₹{{ grand_rsm_triggered_off|floatformat:2 }}</span></span>
+    <div class="container">
+        <div class="header-flex" style="gap: 12px; flex-wrap: wrap;">
+            <div style="display:flex; align-items:center; gap:12px;">
+                <button type="button" class="oblu-menu-btn" onclick="openObluSidebar()" aria-label="Open navigation menu">
+                    <span class="oblu-menu-icon"><span></span><span></span><span></span></span>
+                    <span class="oblu-menu-label">Menu</span>
+                </button>
+                <h2 style="color: var(--text-white); margin:0;">RSM Team Performance Dashboard</h2>
             </div>
+            <button id="theme-toggle" onclick="toggleTheme()">Switch Theme</button>
         </div>
 
-        <div class="team-summary-box">
-            <span style="font-size: 11px; font-weight: bold; color: var(--muted-gray); text-transform: uppercase;">Team-wide Category Summary</span>
-            <div style="margin-top: 15px;">
-                {% for cat, qty in team_category_summary.items %}
-                <div class="summary-item">
-                    <span>{{ cat }}</span>
-                    <b>{{ qty|floatformat:0 }} Items</b>
+
+        <!-- 1. FILTERS -->
+        <div class="card">
+            <form method="get" class="filter-form" id="rsmFilterForm">
+                <select name="rsm" required>
+                    <option value="">-- Select RSM --</option>
+                    {% for r in rsms %}
+                    <option value="{{ r.id }}" {% if selected_rsm.id == r.id %}selected{% endif %}>{{ r.name }}</option>
+                    {% endfor %}
+                </select>
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="color: var(--muted-gray); font-size: 11px; font-weight: bold;">FROM:</label>
+                    <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" required>
                 </div>
-                {% endfor %}
+                <div style="display: flex; align-items: center; gap: 6px;">
+                    <label style="color: var(--muted-gray); font-size: 11px; font-weight: bold;">TO:</label>
+                    <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" required>
+                </div>
+                <button type="submit">GENERATE REPORT</button>
+            </form>
+            <div class="oblu-presets">
+                <span class="oblu-date-label">Quick Range:</span>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_month', document.getElementById('rsmFilterForm'))">This Month</button>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('last_month', document.getElementById('rsmFilterForm'))">Last Month</button>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_quarter', document.getElementById('rsmFilterForm'))">This Quarter</button>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_fy', document.getElementById('rsmFilterForm'))">Full FY</button>
             </div>
         </div>
-    </div>
 
-    <!-- 3. ASM BREAKDOWN -->
-    {% for report in team_report %}
-    <div class="card asm-card">
-        <div class="asm-header">
-            <div>
-                <h2 class="asm-name">{{ report.asm_name }}</h2>
-                <div style="margin-top: 10px;">
-                    {% for c, q in report.asm_categories.items %}
-                    <span class="cat-pill">{{ c }}: <b>{{ q|floatformat:0 }}</b></span>
+        {% if selected_rsm %}
+        <!-- 2. SUMMARY CARD -->
+        <div class="card rsm-main-card">
+            <div class="rsm-total-box">
+                <span style="color: var(--muted-gray); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Period Potential Incentive &middot; {{ selected_rsm.name }}</span>
+                <div style="display: flex; align-items: baseline; gap: 10px; margin-top: 6px;">
+                    <h1 style="margin: 0;">₹{{ grand_rsm_potential_net|floatformat:2 }}</h1>
+                    <span style="color: var(--payable-green); font-size: 12px; font-weight: 700;">NET AFTER TAX</span>
+                </div>
+                <div style="font-size: 12px; color: var(--muted-gray); margin-top: 4px; margin-bottom: 14px;">
+                    Gross Potential: ₹{{ grand_rsm_potential|floatformat:2 }} &middot; Tax <span class="text-triggered">-₹{{ grand_rsm_potential_tax|floatformat:2 }}</span>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px;">
+                    <div style="padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: rgba(56,189,248,0.05);">
+                        <div style="font-size: 10.5px; color: var(--muted-gray); text-transform: uppercase; font-weight: 700;">Paid by Admin (Net)</div>
+                        <div style="color: #38bdf8; font-size: 17px; font-weight: 800; margin-top: 2px;">₹{{ grand_rsm_disbursed_net|floatformat:2 }}</div>
+                        <div style="font-size: 11px; color: var(--muted-gray);">Gross ₹{{ grand_rsm_disbursed|floatformat:2 }}</div>
+                    </div>
+                    <div style="padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: rgba(0,255,153,0.04);">
+                        <div style="font-size: 10.5px; color: var(--muted-gray); text-transform: uppercase; font-weight: 700;">Ready to Receive (Net)</div>
+                        <div class="text-payable" style="font-size: 17px; font-weight: 800; margin-top: 2px;">₹{{ grand_rsm_paid_net|floatformat:2 }}</div>
+                        <div style="font-size: 11px; color: var(--muted-gray);">Gross ₹{{ grand_rsm_paid|floatformat:2 }}</div>
+                    </div>
+                    <div style="padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: rgba(255,213,77,0.04);">
+                        <div style="font-size: 10.5px; color: var(--muted-gray); text-transform: uppercase; font-weight: 700;">Pending (Net)</div>
+                        <div class="text-pending" style="font-size: 17px; font-weight: 800; margin-top: 2px;">₹{{ grand_rsm_pending_net|floatformat:2 }}</div>
+                        <div style="font-size: 11px; color: var(--muted-gray);">Gross ₹{{ grand_rsm_pending|floatformat:2 }}</div>
+                    </div>
+                    <div style="padding: 10px 12px; border: 1px solid var(--border-color); border-radius: 8px; background: rgba(255,77,77,0.04);">
+                        <div style="font-size: 10.5px; color: var(--muted-gray); text-transform: uppercase; font-weight: 700;">Blocked (Net)</div>
+                        <div class="text-triggered" style="font-size: 17px; font-weight: 800; margin-top: 2px;">₹{{ grand_rsm_triggered_off_net|floatformat:2 }}</div>
+                        <div style="font-size: 11px; color: var(--muted-gray);">Gross ₹{{ grand_rsm_triggered_off|floatformat:2 }}</div>
+                    </div>
+                    <div style="padding: 10px 12px; border: 1px solid rgba(255,77,77,0.4); border-radius: 8px; background: rgba(255,77,77,0.05);">
+                        <div style="font-size: 10.5px; color: var(--triggered-red); text-transform: uppercase; font-weight: 700;">Past Arrears (Net)</div>
+                        <div class="text-triggered" style="font-size: 17px; font-weight: 800; margin-top: 2px;">₹{{ total_arrears_net|floatformat:2 }}</div>
+                        <div style="font-size: 11px; color: var(--muted-gray);">Gross ₹{{ total_arrears_amount|floatformat:2 }}</div>
+                    </div>
+                </div>
+
+                <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-color); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div>
+                        <span style="font-size: 12px; color: var(--muted-gray); font-weight: 700; text-transform: uppercase;">Total Potential (With Arrears):</span>
+                        <b class="text-payable" style="font-size: 16px; margin-left: 6px;">₹{{ grand_rsm_with_arrears_net|floatformat:2 }}</b>
+                        <small style="color: var(--muted-gray); margin-left: 4px;">(Gross ₹{{ grand_rsm_with_arrears|floatformat:2 }})</small>
+                    </div>
+                    {% if arrears_list %}
+                    <details style="width: 100%; margin-top: 4px;">
+                        <summary style="cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-main); list-style: none;">
+                            View {{ arrears_list|length }} unpaid past months ▾
+                        </summary>
+                        <div style="margin-top: 8px; max-height: 150px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px;">
+                            {% for item in arrears_list %}
+                            <div class="summary-item" style="font-size: 12px; padding: 3px 0;">
+                                <span style="color: var(--muted-gray);">{{ item.month }}</span>
+                                <span>
+                                    <b class="text-triggered">₹{{ item.net_amount|floatformat:2 }}</b>
+                                    <small style="color: var(--muted-gray);">(Gross ₹{{ item.amount|floatformat:2 }})</small>
+                                </span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </details>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="team-summary-box">
+                <span
+                    style="font-size: 11px; font-weight: bold; color: var(--muted-gray); text-transform: uppercase;">Team-wide
+                    Category Summary</span>
+                <div style="margin-top: 15px;">
+                    {% for cat, qty in team_category_summary.items %}
+                    <div class="summary-item">
+                        <span>{{ cat }}</span>
+                        <b>{{ qty|floatformat:0 }} Items</b>
+                    </div>
                     {% endfor %}
                 </div>
             </div>
-            <div class="text-right" style="line-height: 1.6;">
-                <div style="font-size: 12px; color: var(--muted-gray);">RSM Paid: <b class="text-payable">₹{{ report.rsm_paid|floatformat:2 }}</b></div>
-                <div style="font-size: 12px; color: var(--muted-gray);">RSM Pending: <b class="text-pending">₹{{ report.rsm_pending|floatformat:2 }}</b></div>
-                <div style="font-size: 12px; color: var(--muted-gray);">RSM Blocked: <b class="text-triggered">₹{{ report.rsm_triggered_off|floatformat:2 }}</b></div>
-                <div style="margin-top: 5px; border-top: 1px solid #333; padding-top: 5px;">
-                    <span class="text-muted" style="font-size: 11px;">ASM Earned: ₹{{ report.asm_paid|floatformat:2 }}</span>
+        </div>
+
+        <!-- 3. ASM BREAKDOWN -->
+        {% for report in team_report %}
+        <div class="card asm-card">
+            <div class="asm-header">
+                <div>
+                    <h2 class="asm-name">{{ report.asm_name }}</h2>
+                    <div style="margin-top: 10px;">
+                        {% for c, q in report.asm_categories.items %}
+                        <span class="cat-pill">{{ c }}: <b>{{ q|floatformat:0 }}</b></span>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="text-right" style="line-height: 1.6;">
+                    <div style="font-size: 12px; color: var(--muted-gray);">RSM Paid: <b class="text-payable">Net ₹{{ report.rsm_paid_net|floatformat:2 }}</b> <small>(Gross: ₹{{ report.rsm_paid|floatformat:2 }})</small></div>
+                    <div style="font-size: 12px; color: var(--muted-gray);">RSM Pending: <b class="text-pending">Net ₹{{ report.rsm_pending_net|floatformat:2 }}</b> <small>(Gross: ₹{{ report.rsm_pending|floatformat:2 }})</small></div>
+                    <div style="font-size: 12px; color: var(--muted-gray);">RSM Blocked: <b class="text-triggered">Net ₹{{ report.rsm_triggered_off_net|floatformat:2 }}</b> <small>(Gross: ₹{{ report.rsm_triggered_off|floatformat:2 }})</small></div>
+                    <div style="margin-top: 5px; border-top: 1px solid #333; padding-top: 5px;">
+                        <span class="text-muted" style="font-size: 11px;">ASM Earned: Net ₹{{ report.asm_paid_net|floatformat:2 }} (Gross: ₹{{ report.asm_paid|floatformat:2 }})</span>
+                    </div>
                 </div>
             </div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width: 38%;">Invoice &amp; Product</th>
+                            <th class="text-center">Sold Qty</th>
+                            <th class="text-center">Tax %</th>
+                            <th class="text-right">ASM Earnings (Gross / Net)</th>
+                            <th class="text-right">RSM Gross</th>
+                            <th class="text-right">RSM Net (After Tax)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in report.items %}
+                        <tr>
+                            <td>
+                                <div style="display: flex; align-items: center; gap: 12px;">
+                                    {% if item.date %}
+                                    <div style="text-align: center; line-height: 1.05; min-width: 34px;">
+                                        <small style="display: block; font-size: 10px; color: var(--muted-gray); text-transform: uppercase;">{{ item.date|date:"M" }}</small>
+                                        <strong style="font-size: 14px; color: var(--text-main);">{{ item.date|date:"d" }}</strong>
+                                    </div>
+                                    {% endif %}
+                                    <div>
+                                        <div style="font-size: 12px; color: var(--muted-gray); font-weight: 600;">
+                                            {{ item.customer }}
+                                            {% if item.voucher_no %}<span style="margin-left: 6px; padding: 1px 6px; border: 1px solid var(--border-color); border-radius: 4px; font-size: 10.5px;">#{{ item.voucher_no }}</span>{% endif %}
+                                            {% if not item.is_trigger_on %}
+                                                <span class="status-badge badge-triggered">Blocked</span>
+                                            {% elif item.is_admin_paid %}
+                                                <span class="status-badge" style="border: 1px solid #38bdf8; color: #38bdf8;">✓ Paid by Admin</span>
+                                            {% elif item.is_paid %}
+                                                <span class="status-badge" style="border: 1px solid var(--payable-green); color: var(--payable-green);">Payable</span>
+                                            {% else %}
+                                                <span class="status-badge badge-pending">Pending</span>
+                                            {% endif %}
+                                        </div>
+                                        <div style="color: var(--payable-green); font-weight: 700; font-size: 13.5px; margin-top: 2px;">{{ item.name }}</div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="text-center">{{ item.qty|floatformat:0 }}</td>
+                            <td class="text-center">{{ item.tax_rate|floatformat:0 }}%</td>
+
+                            <!-- ASM Earnings -->
+                            <td class="text-right {% if not item.is_paid and item.is_trigger_on %}text-pending{% endif %}">
+                                ₹{{ item.asm_incentive|floatformat:2 }}
+                                <div style="font-size: 11px; color: var(--muted-gray);">Net: ₹{{ item.asm_net|floatformat:2 }}</div>
+                            </td>
+
+                            <!-- RSM Gross Earnings -->
+                            <td class="text-right" style="color: var(--muted-gray);">
+                                ₹{{ item.rsm_incentive|floatformat:2 }}
+                                {% if item.rsm_tax > 0 %}
+                                <div class="text-triggered" style="font-size: 11px;">-₹{{ item.rsm_tax|floatformat:2 }}</div>
+                                {% endif %}
+                            </td>
+
+                            <!-- RSM Net Earnings (After Tax) -->
+                            <td
+                                class="text-right {% if not item.is_trigger_on %}text-triggered{% elif not item.is_paid %}text-pending{% else %}text-payable{% endif %}">
+                                ₹{{ item.rsm_net|floatformat:2 }}
+                                {% if item.zero_reason %}
+                                <div style="font-size: 11px; color: var(--muted-gray); font-weight: normal; margin-top: 2px;">{{ item.zero_reason }}</div>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         </div>
-
-        <div class="table-container">
-            <table>
-                <thead>
-                    <tr>
-                        <th style="width: 45%;">Product Details</th>
-                        <th class="text-center">Sold Qty</th>
-                        <th class="text-right">ASM Earnings</th>
-                        <th class="text-right">RSM Earnings</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in report.items %}
-                    <tr>
-                        <td>{{ item.name }}</td>
-                        <td class="text-center">{{ item.qty|floatformat:0 }}</td>
-
-                        <!-- ASM Earnings: Remove Triggered Off Label -->
-                        <td class="text-right {% if not item.is_paid %}text-pending{% endif %}">
-                            ₹{{ item.asm_incentive|floatformat:2 }}
-                            {% if item.is_paid == False and item.is_trigger_on %}
-                                <span class="status-badge badge-pending">Pending</span>
-                            {% endif %}
-                        </td>
-
-                        <!-- RSM Earnings: Remove Triggered Off Label -->
-                        <td class="text-right {% if not item.is_paid %}text-pending{% else %}text-payable{% endif %}">
-                            ₹{{ item.rsm_incentive|floatformat:2 }}
-                            {% if item.is_paid == False and item.is_trigger_on %}
-                                <span class="status-badge badge-pending">Pending</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+        {% endfor %}
+        {% endif %}
     </div>
-    {% endfor %}
-    {% endif %}
-</div>
 
-<script>
-    function toggleTheme() {
-        document.body.classList.toggle('light-mode');
-        localStorage.setItem('theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
-    }
-    if (localStorage.getItem('theme') === 'light') document.body.classList.add('light-mode');
-</script>
+    <script>
+        function toggleTheme() {
+            document.body.classList.toggle('light-mode');
+            localStorage.setItem('theme', document.body.classList.contains('light-mode') ? 'light' : 'dark');
+        }
+        if (localStorage.getItem('theme') === 'light') document.body.classList.add('light-mode');
+    </script>
 
 </body>
+
 </html>

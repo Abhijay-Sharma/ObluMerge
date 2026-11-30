@@ -124,11 +124,15 @@ def get_sales_head_profile():
 
 
 def get_rsm_salespersons_qs():
-    """Returns the queryset of Regional Sales Managers (RSMs) dynamically via RBAC or team hierarchy."""
-    return SalesPerson.objects.exclude(get_salesperson_exclusion_q()).filter(
-        Q(user__employee_profile__role_assignments__role__role_key__in=['rsm', 'sales_head'],
-          user__employee_profile__role_assignments__is_active=True) |
-        Q(team_members__isnull=False)
+    """Returns the queryset of Regional Sales Managers (RSMs) dynamically via RBAC (excluding Sales Head)."""
+    return SalesPerson.objects.exclude(
+        get_salesperson_exclusion_q()
+    ).exclude(
+        user__employee_profile__role_assignments__role__role_key='sales_head',
+        user__employee_profile__role_assignments__is_active=True,
+    ).filter(
+        user__employee_profile__role_assignments__role__role_key='rsm',
+        user__employee_profile__role_assignments__is_active=True,
     ).distinct().order_by('name')
 
 
@@ -236,18 +240,16 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
 
         # --- 1. FILTERS & DATE SETUP ---
         selected_salesperson_id = self.request.GET.get("salesperson")
-        month_picker_input = self.request.GET.get("month_picker")
-        today_date = date.today()
-
-        if month_picker_input:
-            reporting_year, reporting_month = map(int, month_picker_input.split("-"))
-        else:
-            reporting_year, reporting_month = today_date.year, today_date.month
+        reporting_month_start, reporting_month_end = resolve_date_range(self.request)
+        reporting_year = reporting_month_start.year
+        reporting_month = reporting_month_start.month
 
         allowed_salespersons = get_eligible_salespersons_qs()
 
         # Update base context for the template filters
         context.update({
+            "start_date": reporting_month_start,
+            "end_date": reporting_month_end,
             "year": reporting_year,
             "month": reporting_month,
             "salespersons": allowed_salespersons
@@ -255,10 +257,6 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
 
         if not selected_salesperson_id:
             return context
-
-        reporting_month_start = date(reporting_year, reporting_month, 1)
-        _, days_in_month = monthrange(reporting_year, reporting_month)
-        reporting_month_end = date(reporting_year, reporting_month, days_in_month)
 
         target_salesperson = allowed_salespersons.filter(id=selected_salesperson_id).first()
         context["selected_salesperson"] = target_salesperson
@@ -310,6 +308,7 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
         category_volume_summary = {}
         grand_potential_total = Decimal("0.00")
         payout_ready_total = Decimal("0.00")
+        already_paid_total = Decimal("0.00")
 
         for item in monthly_line_items:
             rule = product_incentive_rules.get(item.item.name.strip().lower())
@@ -326,10 +325,13 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
             )
 
             payout_record = payout_records_map.get(item.voucher_id)
+            is_admin_paid = bool(payout_record and payout_record.is_paid_to_asm)
 
             if is_customer_trigger_on:
                 grand_potential_total += calculated_incentive
-                if is_customer_paid:
+                if is_admin_paid:
+                    already_paid_total += calculated_incentive
+                elif is_customer_paid:
                     payout_ready_total += calculated_incentive
 
                     if rule:
@@ -354,6 +356,9 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
                         product_breakdown_summary[item.item.name]["incentive"] += calculated_incentive
                         product_breakdown_summary[item.item.name]["paid_qty"] += item.quantity
 
+            if not rule or not is_above_msp:
+                continue
+
             sales_log_data.append({
                 "date": item.voucher.date,
                 "customer": item.voucher.party_name,
@@ -369,59 +374,59 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
                 "payout_done": bool(payout_record and payout_record.is_paid_to_asm),
             })
 
-        # --- 4. ARREARS ENGINE (HISTORICAL UNPAID) ---
-        fiscal_year_start = date(reporting_year if reporting_month >= 4 else reporting_year - 1, 4, 1)
+        # --- 4. ARREARS ENGINE (ALL PREVIOUS MONTHS < REPORTING START) ---
         unpaid_past_months_list = []
         total_historical_arrears = Decimal("0.00")
 
-        if fiscal_year_start < reporting_month_start:
-            for month_index in range(4, 13):
-                scan_date = date(reporting_year, month_index, 1) if month_index >= 4 else date(reporting_year + 1, month_index, 1)
-                if scan_date >= reporting_month_start:
-                    break
+        past_statuses_qs = CustomerVoucherStatus.objects.filter(
+            sold_by=target_salesperson,
+            voucher_type__iexact="TAX INVOICE",
+            voucher_date__lt=reporting_month_start,
+        ).order_by("voucher_date")
 
-                historical_statuses = CustomerVoucherStatus.objects.filter(
-                    sold_by=target_salesperson,
-                    voucher_date__month=month_index,
-                    voucher_date__year=scan_date.year,
-                    voucher_type__iexact="TAX INVOICE"
-                )
-                if not historical_statuses.exists():
-                    continue
+        if past_statuses_qs.exists():
+            historical_voucher_ids = list(past_statuses_qs.values_list("voucher_id", flat=True))
+            historical_paid_ids = set(
+                IncentivePaymentStatus.objects.filter(
+                    voucher_status__voucher_id__in=historical_voucher_ids,
+                    is_paid_to_asm=True
+                ).values_list("voucher_status__voucher_id", flat=True)
+            )
+            past_status_by_v_id = {vs.voucher_id: vs for vs in past_statuses_qs}
+            past_items_by_month = defaultdict(list)
 
-                historical_voucher_ids = list(historical_statuses.values_list("voucher_id", flat=True))
-                historical_line_items = VoucherStockItem.objects.filter(
-                    voucher_id__in=historical_voucher_ids
-                ).select_related('item', 'voucher')
+            for hi in VoucherStockItem.objects.filter(voucher_id__in=historical_voucher_ids).select_related("item", "voucher"):
+                vs_obj = past_status_by_v_id.get(hi.voucher_id)
+                if vs_obj and vs_obj.voucher_date:
+                    past_items_by_month[(vs_obj.voucher_date.year, vs_obj.voucher_date.month)].append(hi)
 
-                historical_paid_ids = set(
-                    IncentivePaymentStatus.objects.filter(
-                        voucher_status__voucher_id__in=historical_voucher_ids,
-                        is_paid_to_asm=True
-                    ).values_list("voucher_status__voucher_id", flat=True)
-                )
-
-                # Calculate volume for historical month
+            for yr, mo in sorted(past_items_by_month.keys()):
+                month_items = past_items_by_month[(yr, mo)]
                 historical_monthly_volume = sum([
                     hi.quantity * product_incentive_rules.get(hi.item.name.strip().lower()).pack_size_multiplier
-                    for hi in historical_line_items
-                    if product_incentive_rules.get(hi.item.name.strip().lower()) and
-                    product_incentive_rules.get(hi.item.name.strip().lower()).has_dynamic_price and
-                    hi.voucher_id in [vs.voucher_id for vs in historical_statuses if vs.customer_id not in blocked_customer_ids]
+                    for hi in month_items
+                    if hi.item
+                    and product_incentive_rules.get(hi.item.name.strip().lower())
+                    and product_incentive_rules.get(hi.item.name.strip().lower()).has_dynamic_price
+                    and past_status_by_v_id[hi.voucher_id].customer_id not in blocked_customer_ids
                 ])
 
                 month_unpaid_sum = Decimal("0.00")
-                for hi in historical_line_items:
-                    if hi.voucher_id not in historical_paid_ids:
-                        status_ref = historical_statuses.filter(voucher_id=hi.voucher_id).first()
-                        if status_ref and status_ref.customer_id not in blocked_customer_ids:
-                            earning, _ = self.calculate_item_incentive(
-                                hi, historical_monthly_volume, product_incentive_rules, product_gst_lookup
-                            )
-                            month_unpaid_sum += earning
+                for hi in month_items:
+                    if hi.voucher_id in historical_paid_ids:
+                        continue
+                    status_ref = past_status_by_v_id.get(hi.voucher_id)
+                    if status_ref and status_ref.customer_id not in blocked_customer_ids:
+                        earning, _ = self.calculate_item_incentive(
+                            hi, historical_monthly_volume, product_incentive_rules, product_gst_lookup
+                        )
+                        month_unpaid_sum += earning
 
                 if month_unpaid_sum > 0:
-                    unpaid_past_months_list.append({'month': scan_date.strftime('%b'), 'amount': month_unpaid_sum})
+                    unpaid_past_months_list.append({
+                        "month": date(yr, mo, 1).strftime("%b %Y"),
+                        "amount": month_unpaid_sum,
+                    })
                     total_historical_arrears += month_unpaid_sum
 
         # --- 5. FINAL CONTEXT UPDATE ---
@@ -430,13 +435,14 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
             "product_totals": product_breakdown_summary,
             "grand_potential": grand_potential_total,
             "payout_ready": payout_ready_total,
+            "already_paid": already_paid_total,
             "total_sales": sum([Decimal(str(vs.voucher_amount or 0)) for vs in monthly_voucher_statuses]),
             "dynamic_group_qty": current_month_dynamic_volume,
             "dynamic_rate_used": Decimal("4.00") if current_month_dynamic_volume >= 4000 else (
                 Decimal("3.00") if current_month_dynamic_volume >= 1000 else Decimal("0.00")
             ),
             "category_summary": category_volume_summary,
-            "current_month_pending": grand_potential_total - payout_ready_total,
+            "current_month_pending": max(Decimal("0.00"), grand_potential_total - payout_ready_total - already_paid_total),
             "arrears_list": unpaid_past_months_list,
             "total_arrears": total_historical_arrears,
         })
@@ -445,21 +451,12 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         action = request.POST.get("action")
         selected_salesperson_id = request.POST.get("salesperson")
+        start_date_input = request.POST.get("start_date")
+        end_date_input = request.POST.get("end_date")
         month_picker_input = request.POST.get("month_picker")
         voucher_id = request.POST.get("voucher_id")
 
-        today_date = date.today()
-        if month_picker_input:
-            try:
-                reporting_year, reporting_month = map(int, month_picker_input.split("-"))
-            except (ValueError, TypeError):
-                reporting_year, reporting_month = today_date.year, today_date.month
-        else:
-            reporting_year, reporting_month = today_date.year, today_date.month
-
-        reporting_month_start = date(reporting_year, reporting_month, 1)
-        _, days_in_month = monthrange(reporting_year, reporting_month)
-        reporting_month_end = date(reporting_year, reporting_month, days_in_month)
+        reporting_month_start, reporting_month_end = resolve_date_range(request)
 
         target_salesperson = None
         if selected_salesperson_id:
@@ -470,7 +467,10 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
             params = []
             if selected_salesperson_id:
                 params.append(f"salesperson={selected_salesperson_id}")
-            if month_picker_input:
+            if start_date_input and end_date_input:
+                params.append(f"start_date={start_date_input}")
+                params.append(f"end_date={end_date_input}")
+            elif month_picker_input:
                 params.append(f"month_picker={month_picker_input}")
             if params:
                 redirect_url += f"?{'&'.join(params)}"
@@ -627,6 +627,31 @@ class ASMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
 
         return get_redirect()
 
+def resolve_date_range(request):
+    """Resolves (start_date, end_date) from start_date/end_date or month_picker GET params, defaulting to current month."""
+    start_param = request.GET.get("start_date")
+    end_param = request.GET.get("end_date")
+    month_picker = request.GET.get("month_picker")
+    today = date.today()
+
+    if start_param and end_param:
+        try:
+            s_date = datetime.strptime(start_param, "%Y-%m-%d").date()
+            e_date = datetime.strptime(end_param, "%Y-%m-%d").date()
+            return (s_date, e_date) if s_date <= e_date else (e_date, s_date)
+        except (ValueError, TypeError):
+            pass
+
+    if month_picker:
+        try:
+            y, m = map(int, month_picker.split("-"))
+            return date(y, m, 1), date(y, m, monthrange(y, m)[1])
+        except (ValueError, TypeError):
+            pass
+
+    return date(today.year, today.month, 1), date(today.year, today.month, monthrange(today.year, today.month)[1])
+
+
 #21-8-26 kashish
 class SalesHeadDashboardView(RBACViewMixin, TemplateView):
     template_name = "incentive_calculator/sales_head_dashboard.html"
@@ -636,21 +661,13 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
         context = super().get_context_data(**kwargs)
 
         # 1. DATE AND CALENDAR SETUP
-        month_picker_value = self.request.GET.get("month_picker")
-        today = date.today()
-
-        if month_picker_value:
-            selected_year, selected_month = map(int, month_picker_value.split("-"))
-        else:
-            selected_year, selected_month = today.year, today.month
-
-        month_start_date = date(selected_year, selected_month, 1)
-        last_day_of_month = monthrange(selected_year, selected_month)[1]
-        month_end_date = date(selected_year, selected_month, last_day_of_month)
+        month_start_date, month_end_date = resolve_date_range(self.request)
 
         context.update({
-            "month_picker": month_picker_value or f"{selected_year}-{selected_month:02d}",
-            "display_month": month_start_date.strftime("%B, %Y")
+            "start_date": month_start_date,
+            "end_date": month_end_date,
+            "month_picker": f"{month_start_date.year}-{month_start_date.month:02d}",
+            "display_month": f"{month_start_date.strftime('%d %b %Y')} - {month_end_date.strftime('%d %b %Y')}"
         })
 
         # 2. CONFIGURATION & PRE-LOADING RULES
@@ -678,10 +695,18 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
             )
         }
 
-        # 3. FETCH VOUCHERS AND LINE ITEMS
+        # 3. FETCH VOUCHERS AND LINE ITEMS (Scoped to active RBAC sales roles)
+        eligible_salesperson_ids = SalesPerson.objects.exclude(
+            get_salesperson_exclusion_q()
+        ).filter(
+            user__employee_profile__role_assignments__role__role_key__in=['rsm', 'asm', 'salesperson'],
+            user__employee_profile__role_assignments__is_active=True,
+        ).values_list('id', flat=True).distinct()
+
         monthly_voucher_statuses = CustomerVoucherStatus.objects.filter(
             voucher_type__iexact="TAX INVOICE",
-            voucher_date__range=[month_start_date, month_end_date]
+            voucher_date__range=[month_start_date, month_end_date],
+            sold_by_id__in=eligible_salesperson_ids,
         ).select_related('sold_by', 'sold_by__manager', 'customer', 'voucher')
 
         voucher_id_list = monthly_voucher_statuses.values_list('voucher_id', flat=True)
@@ -723,10 +748,25 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
         company_category_summary = {}
         summary_totals = {
             "potential": Decimal("0"),
+            "potential_tax": Decimal("0"),
+            "potential_net": Decimal("0"),
+            "disbursed": Decimal("0"),
+            "disbursed_net": Decimal("0"),
             "payable": Decimal("0"),
+            "payable_tax": Decimal("0"),
+            "payable_net": Decimal("0"),
             "pending": Decimal("0"),
-            "blocked": Decimal("0")
+            "pending_tax": Decimal("0"),
+            "pending_net": Decimal("0"),
+            "blocked": Decimal("0"),
+            "blocked_net": Decimal("0"),
         }
+        sh_admin_paid_v_ids = set(
+            IncentivePaymentStatus.objects.filter(
+                voucher_status__voucher_id__in=list(voucher_status_lookup.keys()),
+                is_paid_to_sh=True,
+            ).values_list("voucher_status__voucher_id", flat=True)
+        )
 
         for item in all_line_items:
             status = voucher_status_lookup.get(item.voucher_id)
@@ -746,8 +786,11 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
                     "role": role_type,
                     "rev": salesperson_monthly_revenue[salesperson.id],
                     "target": required_target,
-                    "paid": Decimal("0"), "pending": Decimal("0"), "blocked": Decimal("0"),
-                    "asm_earned": Decimal("0"),
+                    "paid": Decimal("0"), "paid_net": Decimal("0"),
+                    "pending": Decimal("0"), "pending_net": Decimal("0"),
+                    "blocked": Decimal("0"), "blocked_net": Decimal("0"),
+                    "combined_gross": Decimal("0"), "combined_net": Decimal("0"),
+                    "asm_earned": Decimal("0"), "asm_earned_net": Decimal("0"),
                     "cats": {}, "items": []
                 }
 
@@ -794,6 +837,8 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
                     effective_msp == 0 or
                     comparison_price >= effective_msp
             )
+            if not is_above_msp:
+                continue
 
             # Update Category Summary
             cat_name = rule.category.name if rule.category else "Other"
@@ -819,13 +864,16 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
 
             quantity_with_multiplier = Decimal(str(item.quantity)) * rule.pack_size_multiplier
 
-            # ASM Earnings
+            # ASM Earnings (Gross & Net)
             asm_incentive_amount = (
                 quantity_with_multiplier * active_asm_rate
                 if is_above_msp
                 else Decimal("0")
             )
+            asm_tax_deducted = (asm_incentive_amount * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+            asm_net_amount = asm_incentive_amount - asm_tax_deducted
             team_performance_report[salesperson.id]["asm_earned"] += asm_incentive_amount
+            team_performance_report[salesperson.id]["asm_earned_net"] += asm_net_amount
 
             # Sales Head Override Resolution
             sales_head_override_amount = Decimal("0")
@@ -847,41 +895,188 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
                     else:
                         sales_head_override_amount = quantity_with_multiplier * (rsm_cascade_rate * Decimal('0.5'))
 
-            # Sort into Payable, Pending, or Blocked Buckets
+            sh_tax_deducted = (sales_head_override_amount * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+            sh_net_override = sales_head_override_amount - sh_tax_deducted
+
+            sh_target = team_performance_report[salesperson.id]["target"]
+            zero_reason = ""
+            if sales_head_override_amount == 0:
+                if monthly_revenue_total < sh_target:
+                    zero_reason = f"Target Not Met (₹{monthly_revenue_total:,.0f} / ₹{sh_target:,.0f})"
+                elif not is_rsm and rule.has_dynamic_price and vol < 1000:
+                    zero_reason = f"Sheets Vol < 1000 ({int(vol)}/1000)"
+                elif rsm_cascade_rate == 0:
+                    zero_reason = "Category Rate ₹0"
+                else:
+                    zero_reason = "No Override"
+
+            # Sort into Disbursed, Payable, Pending, or Blocked Buckets
             summary_totals["potential"] += sales_head_override_amount
+            summary_totals["potential_tax"] += sh_tax_deducted
+            summary_totals["potential_net"] += sh_net_override
+            is_admin_paid = status.voucher_id in sh_admin_paid_v_ids
             row_status = "green"
 
             if not is_customer_trigger_on:
                 summary_totals["blocked"] += sales_head_override_amount
+                summary_totals["blocked_net"] += sh_net_override
                 team_performance_report[salesperson.id]["blocked"] += sales_head_override_amount
+                team_performance_report[salesperson.id]["blocked_net"] += sh_net_override
                 row_status = "blocked"
+            elif is_admin_paid:
+                summary_totals["disbursed"] += sales_head_override_amount
+                summary_totals["disbursed_net"] += sh_net_override
+                team_performance_report[salesperson.id]["paid"] += sales_head_override_amount
+                team_performance_report[salesperson.id]["paid_net"] += sh_net_override
+                team_performance_report[salesperson.id]["combined_gross"] += sales_head_override_amount
+                team_performance_report[salesperson.id]["combined_net"] += sh_net_override
+                row_status = "admin_paid"
             elif is_invoice_paid:
                 summary_totals["payable"] += sales_head_override_amount
+                summary_totals["payable_tax"] += sh_tax_deducted
+                summary_totals["payable_net"] += sh_net_override
                 team_performance_report[salesperson.id]["paid"] += sales_head_override_amount
+                team_performance_report[salesperson.id]["paid_net"] += sh_net_override
+                team_performance_report[salesperson.id]["combined_gross"] += sales_head_override_amount
+                team_performance_report[salesperson.id]["combined_net"] += sh_net_override
                 row_status = "payable"
             else:
                 summary_totals["pending"] += sales_head_override_amount
+                summary_totals["pending_tax"] += sh_tax_deducted
+                summary_totals["pending_net"] += sh_net_override
                 team_performance_report[salesperson.id]["pending"] += sales_head_override_amount
+                team_performance_report[salesperson.id]["pending_net"] += sh_net_override
+                team_performance_report[salesperson.id]["combined_gross"] += sales_head_override_amount
+                team_performance_report[salesperson.id]["combined_net"] += sh_net_override
                 row_status = "pending"
 
             # Add individual row to the table
             team_performance_report[salesperson.id]["items"].append({
                 "date": status.voucher_date,
                 "customer": status.customer.name,
+                "voucher_no": status.voucher.voucher_number if status.voucher else status.voucher_id,
                 "trigger": is_customer_trigger_on,
                 "product": item.item.name,
                 "qty": item.quantity,
+                "tax_rate": tax_rate,
                 "asm": asm_incentive_amount,
+                "asm_net": asm_net_amount,
                 "head": sales_head_override_amount,
-                "status": row_status
+                "head_tax": sh_tax_deducted,
+                "head_net": sh_net_override,
+                "status": row_status,
+                "is_admin_paid": is_admin_paid,
+                "zero_reason": zero_reason,
             })
+
+        # ------------------------------------------------------------------
+        # PASS 3: PREVIOUS MONTHS UNPAID ARREARS (ALL MONTHS < START DATE)
+        # ------------------------------------------------------------------
+        sh_arrears_list = []
+        total_sh_arrears = Decimal("0.00")
+        total_sh_arrears_net = Decimal("0.00")
+
+        past_sh_statuses = CustomerVoucherStatus.objects.filter(
+            voucher_type__iexact="TAX INVOICE",
+            voucher_date__lt=month_start_date,
+            sold_by_id__in=eligible_salesperson_ids,
+        ).select_related("sold_by", "sold_by__manager")
+
+        if past_sh_statuses.exists():
+            past_sh_v_ids = list(past_sh_statuses.values_list("voucher_id", flat=True))
+            paid_past_sh_v_ids = set(
+                IncentivePaymentStatus.objects.filter(
+                    voucher_status__voucher_id__in=past_sh_v_ids,
+                    is_paid_to_sh=True,
+                ).values_list("voucher_status__voucher_id", flat=True)
+            )
+            past_sh_status_map = {vs.voucher_id: vs for vs in past_sh_statuses}
+            past_sp_rev = defaultdict(Decimal)
+            past_sp_vol = defaultdict(Decimal)
+            past_items_by_month = defaultdict(list)
+
+            for vs in past_sh_statuses:
+                if vs.sold_by_id and vs.sold_by_id != sales_head_id and vs.voucher_date:
+                    past_sp_rev[(vs.sold_by_id, vs.voucher_date.year, vs.voucher_date.month)] += Decimal(str(vs.voucher_amount or 0))
+
+            for pi in VoucherStockItem.objects.filter(voucher_id__in=past_sh_v_ids).select_related("item", "voucher"):
+                vs = past_sh_status_map.get(pi.voucher_id)
+                if not vs or not vs.sold_by_id or vs.sold_by_id == sales_head_id or not vs.voucher_date:
+                    continue
+                ym = (vs.voucher_date.year, vs.voucher_date.month)
+                past_items_by_month[ym].append(pi)
+                rule = product_rule_lookup.get(pi.item.name.strip().lower()) if pi.item else None
+                if rule and rule.has_dynamic_price and vs.customer_id not in blocked_customer_ids:
+                    past_sp_vol[(vs.sold_by_id, ym[0], ym[1])] += Decimal(str(pi.quantity)) * rule.pack_size_multiplier
+
+            for yr, mo in sorted(past_items_by_month.keys()):
+                month_arrears_gross = Decimal("0.00")
+                month_arrears_net = Decimal("0.00")
+                for pi in past_items_by_month[(yr, mo)]:
+                    if pi.voucher_id in paid_past_sh_v_ids:
+                        continue
+                    vs = past_sh_status_map[pi.voucher_id]
+                    if vs.customer_id in blocked_customer_ids:
+                        continue
+                    rule = product_rule_lookup.get(pi.item.name.strip().lower()) if pi.item else None
+                    if not rule:
+                        continue
+
+                    sp = vs.sold_by
+                    role_type = get_salesperson_role_type(sp)
+                    is_rsm_sp = (role_type == "RSM")
+                    target_amt = 500000 if is_rsm_sp else 200000
+                    if past_sp_rev[(sp.id, yr, mo)] < target_amt:
+                        continue
+
+                    unit_price_ex = (Decimal(str(pi.amount)) / Decimal(str(pi.quantity))) if pi.quantity > 0 else Decimal("0")
+                    pp = product_price_lookup.get(pi.item_id)
+                    base_tax = Decimal(str(pp.tax_rate)) if pp else Decimal("0")
+                    v_date = vs.voucher_date or (pi.voucher.date if pi.voucher else None)
+                    t_rate, eff_msp = get_effective_product_tax_and_msp(pi.item.name, v_date, base_tax, rule.msp)
+                    unit_price_inc = unit_price_ex * (Decimal("1") + (t_rate / Decimal("100")))
+                    comp_price = eff_msp if Decimal("0") < (eff_msp - unit_price_inc) <= Decimal("1.00") else unit_price_inc
+                    if not (eff_msp == 0 or comp_price >= eff_msp):
+                        continue
+
+                    _, rsm_cascade = rule.get_effective_rates
+                    qty_mult = Decimal(str(pi.quantity)) * rule.pack_size_multiplier
+                    vol = past_sp_vol[(sp.id, yr, mo)]
+                    if is_rsm_sp:
+                        sh_amt = qty_mult * (Decimal("1.00") if rule.has_dynamic_price else rsm_cascade)
+                    else:
+                        if rule.has_dynamic_price:
+                            sh_amt = qty_mult * Decimal("1.00") if vol >= 1000 else Decimal("0.00")
+                        else:
+                            sh_amt = qty_mult * (rsm_cascade * Decimal("0.5"))
+
+                    sh_tax = (sh_amt * (t_rate / Decimal("100"))).quantize(Decimal("0.01"))
+                    month_arrears_gross += sh_amt
+                    month_arrears_net += (sh_amt - sh_tax)
+
+                if month_arrears_gross > 0:
+                    sh_arrears_list.append({
+                        "month": date(yr, mo, 1).strftime("%b %Y"),
+                        "amount": month_arrears_gross,
+                        "net_amount": month_arrears_net,
+                    })
+                    total_sh_arrears += month_arrears_gross
+                    total_sh_arrears_net += month_arrears_net
+
+        summary_totals["arrears_gross"] = total_sh_arrears
+        summary_totals["arrears_net"] = total_sh_arrears_net
+        summary_totals["potential_with_arrears"] = summary_totals["potential"] + total_sh_arrears
+        summary_totals["potential_with_arrears_net"] = summary_totals["potential_net"] + total_sh_arrears_net
 
         # Final Context Update
         context.update({
             "report": team_performance_report.values(),
             "totals": summary_totals,
             "cats": company_category_summary,
-            "sh_name": sales_head_name
+            "sh_name": sales_head_name,
+            "arrears_list": sh_arrears_list,
+            "total_arrears_amount": total_sh_arrears,
+            "total_arrears_net": total_sh_arrears_net,
         })
         return context
 
@@ -929,34 +1124,35 @@ class RSMTeamIncentiveDashboardView(RBACViewMixin, TemplateView):
         ctx["rsms"] = allowed_rsms
 
         # ---------------------------------------------------------
-        # DATA SELECTION
+        # DATA SELECTION & DATE SETUP
         # ---------------------------------------------------------
+        start_date, end_date = resolve_date_range(self.request)
+        ctx.update({
+            "start_date": start_date,
+            "end_date": end_date,
+            "year": start_date.year,
+            "month": start_date.month,
+        })
+
         rsm_id = self.request.GET.get("rsm")
-        month_picker = self.request.GET.get("month_picker")
+        has_date_filter = bool(
+            (self.request.GET.get("start_date") and self.request.GET.get("end_date"))
+            or self.request.GET.get("month_picker")
+        )
 
         # If it's a regular RSM, force the ID to be their own ID
         if not is_privileged_user:
             rsm_id = user_sp_profile.id if user_sp_profile else None
 
-        if not rsm_id or not month_picker:
+        if not rsm_id or (is_privileged_user and not has_date_filter and not self.request.GET.get("rsm")):
             return ctx
 
         # Security check: Ensure the requested ID is within the allowed list
         if not allowed_rsms.filter(id=rsm_id).exists():
             return ctx
 
-        # ---------------------------------------------------------
-        # DATE & RULES SETUP
-        # ---------------------------------------------------------
-        try:
-            year, month = map(int, month_picker.split("-"))
-            start_date = date(year, month, 1)
-            end_date = date(year, month, monthrange(year, month)[1])
-        except (ValueError, TypeError):
-            return ctx
-
         rsm_user = get_object_or_404(SalesPerson, id=rsm_id)
-        ctx.update({"selected_rsm": rsm_user, "year": year, "month": month})
+        ctx.update({"selected_rsm": rsm_user})
 
         # Fetch Rules and MSP Lookups
         disabled_customer_ids = set(
@@ -973,9 +1169,14 @@ class RSMTeamIncentiveDashboardView(RBACViewMixin, TemplateView):
         # ---------------------------------------------------------
         team_report = []
         team_category_summary = {}
+        grand_rsm_disbursed = Decimal("0.00")
+        grand_rsm_disbursed_net = Decimal("0.00")
         grand_rsm_paid = Decimal("0.00")
+        grand_rsm_paid_net = Decimal("0.00")
         grand_rsm_pending = Decimal("0.00")
+        grand_rsm_pending_net = Decimal("0.00")
         grand_rsm_triggered_off = Decimal("0.00")
+        grand_rsm_triggered_off_net = Decimal("0.00")
 
         # Loop through ASMs that report to this RSM
         for asm in rsm_user.team_members.all():
@@ -983,6 +1184,12 @@ class RSMTeamIncentiveDashboardView(RBACViewMixin, TemplateView):
                 sold_by=asm, voucher_type__iexact="TAX INVOICE",
                 voucher_date__range=[start_date, end_date]
             ).select_related('voucher')
+            rsm_admin_paid_v_ids = set(
+                IncentivePaymentStatus.objects.filter(
+                    voucher_status__in=all_vouchers,
+                    is_paid_to_rsm=True,
+                ).values_list("voucher_status__voucher_id", flat=True)
+            )
 
             asm_total_sheets_vol = Decimal("0.00")
             asm_category_summary = {}
@@ -1020,12 +1227,16 @@ class RSMTeamIncentiveDashboardView(RBACViewMixin, TemplateView):
                 asm_m_rate = Decimal("4.00")
 
             asm_paid, asm_pending, asm_triggered_off = Decimal('0'), Decimal('0'), Decimal('0')
+            asm_paid_net, asm_pending_net, asm_triggered_off_net = Decimal('0'), Decimal('0'), Decimal('0')
+            rsm_disbursed, rsm_disbursed_net = Decimal('0'), Decimal('0')
             rsm_from_asm_paid, rsm_from_asm_pending, rsm_triggered_off = Decimal('0'), Decimal('0'), Decimal('0')
+            rsm_from_asm_paid_net, rsm_from_asm_pending_net, rsm_triggered_off_net = Decimal('0'), Decimal('0'), Decimal('0')
             detailed_products = []
 
             for entry in temp_item_list:
                 si, cfg, t_qty, is_paid, is_trigger_on = entry['si'], entry['cfg'], entry['true_qty'], entry['is_paid'], \
                 entry['is_trigger_on']
+                is_admin_paid = si.voucher_id in rsm_admin_paid_v_ids
 
                 # MSP Calculation
                 unit_price_ex = Decimal(str(si.amount)) / Decimal(str(si.quantity)) if si.quantity > 0 else Decimal("0")
@@ -1044,47 +1255,185 @@ class RSMTeamIncentiveDashboardView(RBACViewMixin, TemplateView):
                     comparison_price = effective_msp
 
                 is_above_msp = (effective_msp == 0 or comparison_price >= effective_msp)
+                if not is_above_msp:
+                    continue
 
                 # Final Row Math
                 asm_base, rsm_base = cfg.get_effective_rates
                 final_asm_rate = asm_m_rate if cfg.has_dynamic_price else asm_base
                 final_rsm_rate = rsm_sheet_rate if cfg.has_dynamic_price else rsm_base
 
-                asm_val = t_qty * final_asm_rate if is_above_msp else 0
-                rsm_val = t_qty * final_rsm_rate if is_above_msp else 0
+                asm_val = (t_qty * final_asm_rate) if is_above_msp else Decimal("0.00")
+                rsm_val = (t_qty * final_rsm_rate) if is_above_msp else Decimal("0.00")
+
+                asm_tax_deduct = (Decimal(str(asm_val)) * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+                asm_net_val = Decimal(str(asm_val)) - asm_tax_deduct
+                rsm_tax_deduct = (Decimal(str(rsm_val)) * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+                rsm_net_val = Decimal(str(rsm_val)) - rsm_tax_deduct
 
                 if not is_trigger_on:
                     asm_triggered_off += asm_val
+                    asm_triggered_off_net += asm_net_val
                     rsm_triggered_off += rsm_val
+                    rsm_triggered_off_net += rsm_net_val
+                elif is_admin_paid:
+                    asm_paid += asm_val
+                    asm_paid_net += asm_net_val
+                    rsm_disbursed += rsm_val
+                    rsm_disbursed_net += rsm_net_val
                 elif is_paid:
                     asm_paid += asm_val
+                    asm_paid_net += asm_net_val
                     rsm_from_asm_paid += rsm_val
+                    rsm_from_asm_paid_net += rsm_net_val
                 else:
                     asm_pending += asm_val
+                    asm_pending_net += asm_net_val
                     rsm_from_asm_pending += rsm_val
+                    rsm_from_asm_pending_net += rsm_net_val
+
+                rsm_zero_reason = ""
+                if rsm_val == 0:
+                    if cfg.has_dynamic_price and asm_total_sheets_vol < 1000:
+                        rsm_zero_reason = f"Sheets Vol < 1000 ({int(asm_total_sheets_vol)}/1000)"
+                    elif final_rsm_rate == 0:
+                        rsm_zero_reason = "RSM Rate ₹0"
+                    else:
+                        rsm_zero_reason = "No Incentive"
 
                 detailed_products.append({
+                    'date': si.voucher.date if si.voucher else None,
+                    'customer': si.voucher.party_name if si.voucher else '-',
+                    'voucher_no': si.voucher.voucher_number if si.voucher else '-',
                     'name': si.item.name, 'qty': si.quantity, 'true_qty': t_qty,
-                    'asm_incentive': asm_val, 'rsm_incentive': rsm_val,
-                    'is_sheet': cfg.has_dynamic_price, 'is_paid': is_paid, 'is_trigger_on': is_trigger_on
+                    'tax_rate': tax_rate,
+                    'asm_incentive': asm_val, 'asm_net': asm_net_val,
+                    'rsm_incentive': rsm_val, 'rsm_tax': rsm_tax_deduct, 'rsm_net': rsm_net_val,
+                    'is_sheet': cfg.has_dynamic_price, 'is_paid': is_paid, 'is_admin_paid': is_admin_paid, 'is_trigger_on': is_trigger_on,
+                    'zero_reason': rsm_zero_reason,
                 })
 
-            if temp_item_list:
+            if detailed_products:
                 team_report.append({
                     'asm_name': asm.name, 'total_sheets': asm_total_sheets_vol,
-                    'asm_paid': asm_paid, 'asm_pending': asm_pending,
-                    'rsm_paid': rsm_from_asm_paid, 'rsm_pending': rsm_from_asm_pending,
+                    'asm_paid': asm_paid, 'asm_paid_net': asm_paid_net,
+                    'asm_pending': asm_pending, 'asm_pending_net': asm_pending_net,
+                    'rsm_disbursed': rsm_disbursed, 'rsm_disbursed_net': rsm_disbursed_net,
+                    'rsm_paid': rsm_from_asm_paid, 'rsm_paid_net': rsm_from_asm_paid_net,
+                    'rsm_pending': rsm_from_asm_pending, 'rsm_pending_net': rsm_from_asm_pending_net,
                     'items': detailed_products, 'asm_categories': asm_category_summary,
-                    'asm_triggered_off': asm_triggered_off, 'rsm_triggered_off': rsm_triggered_off
+                    'asm_triggered_off': asm_triggered_off, 'asm_triggered_off_net': asm_triggered_off_net,
+                    'rsm_triggered_off': rsm_triggered_off, 'rsm_triggered_off_net': rsm_triggered_off_net,
                 })
+                grand_rsm_disbursed += rsm_disbursed
+                grand_rsm_disbursed_net += rsm_disbursed_net
                 grand_rsm_paid += rsm_from_asm_paid
+                grand_rsm_paid_net += rsm_from_asm_paid_net
                 grand_rsm_pending += rsm_from_asm_pending
+                grand_rsm_pending_net += rsm_from_asm_pending_net
                 grand_rsm_triggered_off += rsm_triggered_off
+                grand_rsm_triggered_off_net += rsm_triggered_off_net
+
+        # ---------------------------------------------------------
+        # PAST MONTHS UNPAID ARREARS (ALL MONTHS < START DATE)
+        # ---------------------------------------------------------
+        rsm_arrears_list = []
+        total_rsm_arrears = Decimal("0.00")
+        total_rsm_arrears_net = Decimal("0.00")
+
+        team_asm_ids = list(rsm_user.team_members.values_list("id", flat=True))
+        if team_asm_ids:
+            past_rsm_statuses = CustomerVoucherStatus.objects.filter(
+                sold_by_id__in=team_asm_ids,
+                voucher_type__iexact="TAX INVOICE",
+                voucher_date__lt=start_date,
+            )
+            if past_rsm_statuses.exists():
+                past_rsm_v_ids = list(past_rsm_statuses.values_list("voucher_id", flat=True))
+                paid_past_rsm_v_ids = set(
+                    IncentivePaymentStatus.objects.filter(
+                        voucher_status__voucher_id__in=past_rsm_v_ids,
+                        is_paid_to_rsm=True,
+                    ).values_list("voucher_status__voucher_id", flat=True)
+                )
+                past_rsm_status_map = {vs.voucher_id: vs for vs in past_rsm_statuses}
+                past_asm_vol = defaultdict(Decimal)
+                past_rsm_items_by_month = defaultdict(list)
+
+                for pi in VoucherStockItem.objects.filter(voucher_id__in=past_rsm_v_ids).select_related("item", "voucher"):
+                    vs = past_rsm_status_map.get(pi.voucher_id)
+                    if not vs or not vs.voucher_date:
+                        continue
+                    ym = (vs.voucher_date.year, vs.voucher_date.month)
+                    past_rsm_items_by_month[ym].append(pi)
+                    cfg = incentive_rules.get(pi.item.name.strip().lower()) if pi.item else None
+                    if cfg and cfg.has_dynamic_price and vs.customer_id not in disabled_customer_ids:
+                        past_asm_vol[(vs.sold_by_id, ym[0], ym[1])] += Decimal(str(pi.quantity)) * cfg.pack_size_multiplier
+
+                for yr, mo in sorted(past_rsm_items_by_month.keys()):
+                    month_rsm_gross = Decimal("0.00")
+                    month_rsm_net = Decimal("0.00")
+                    for pi in past_rsm_items_by_month[(yr, mo)]:
+                        if pi.voucher_id in paid_past_rsm_v_ids:
+                            continue
+                        vs = past_rsm_status_map[pi.voucher_id]
+                        if vs.customer_id in disabled_customer_ids:
+                            continue
+                        cfg = incentive_rules.get(pi.item.name.strip().lower()) if pi.item else None
+                        if not cfg:
+                            continue
+
+                        unit_price_ex = Decimal(str(pi.amount)) / Decimal(str(pi.quantity)) if pi.quantity > 0 else Decimal("0")
+                        prod_price_meta = product_price_lookup.get(pi.item_id)
+                        base_tax = Decimal(str(prod_price_meta.tax_rate)) if prod_price_meta else Decimal("0")
+                        v_date = vs.voucher_date or (pi.voucher.date if pi.voucher else None)
+                        t_rate, eff_msp = get_effective_product_tax_and_msp(pi.item.name, v_date, base_tax, cfg.msp)
+                        unit_price_inc = unit_price_ex * (Decimal("1") + t_rate / Decimal("100"))
+                        comp_price = eff_msp if Decimal("0") < (eff_msp - unit_price_inc) <= Decimal("1.00") else unit_price_inc
+                        if not (eff_msp == 0 or comp_price >= eff_msp):
+                            continue
+
+                        _, rsm_base = cfg.get_effective_rates
+                        asm_vol = past_asm_vol[(vs.sold_by_id, yr, mo)]
+                        final_rsm_rate = (Decimal("1.00") if asm_vol >= 1000 else Decimal("0.00")) if cfg.has_dynamic_price else rsm_base
+                        t_qty = Decimal(str(pi.quantity)) * cfg.pack_size_multiplier
+                        rsm_gross = t_qty * final_rsm_rate
+                        rsm_tax = (rsm_gross * (t_rate / Decimal("100"))).quantize(Decimal("0.01"))
+                        month_rsm_gross += rsm_gross
+                        month_rsm_net += (rsm_gross - rsm_tax)
+
+                    if month_rsm_gross > 0:
+                        rsm_arrears_list.append({
+                            "month": date(yr, mo, 1).strftime("%b %Y"),
+                            "amount": month_rsm_gross,
+                            "net_amount": month_rsm_net,
+                        })
+                        total_rsm_arrears += month_rsm_gross
+                        total_rsm_arrears_net += month_rsm_net
+
+        grand_rsm_potential = grand_rsm_disbursed + grand_rsm_paid + grand_rsm_pending
+        grand_rsm_potential_net = grand_rsm_disbursed_net + grand_rsm_paid_net + grand_rsm_pending_net
+        grand_rsm_potential_tax = grand_rsm_potential - grand_rsm_potential_net
 
         ctx.update({
-            "team_report": team_report, "grand_rsm_paid": grand_rsm_paid,
-            "grand_rsm_pending": grand_rsm_pending, "grand_rsm_potential": grand_rsm_paid + grand_rsm_pending,
-            "team_category_summary": team_category_summary, "grand_rsm_triggered_off": grand_rsm_triggered_off,
+            "team_report": team_report,
+            "grand_rsm_disbursed": grand_rsm_disbursed,
+            "grand_rsm_disbursed_net": grand_rsm_disbursed_net,
+            "grand_rsm_paid": grand_rsm_paid,
+            "grand_rsm_paid_net": grand_rsm_paid_net,
+            "grand_rsm_pending": grand_rsm_pending,
+            "grand_rsm_pending_net": grand_rsm_pending_net,
+            "grand_rsm_potential": grand_rsm_potential,
+            "grand_rsm_potential_net": grand_rsm_potential_net,
+            "grand_rsm_potential_tax": grand_rsm_potential_tax,
+            "team_category_summary": team_category_summary,
+            "grand_rsm_triggered_off": grand_rsm_triggered_off,
+            "grand_rsm_triggered_off_net": grand_rsm_triggered_off_net,
+            "arrears_list": rsm_arrears_list,
+            "total_arrears_amount": total_rsm_arrears,
+            "total_arrears_net": total_rsm_arrears_net,
+            "grand_rsm_with_arrears": grand_rsm_potential + total_rsm_arrears,
+            "grand_rsm_with_arrears_net": grand_rsm_potential_net + total_rsm_arrears_net,
         })
         return ctx
 
@@ -1189,32 +1538,66 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                 allowed_salespersons_list = SalesPerson.objects.none()
 
         # --- 2. DATE AND CALENDAR SETUP ---
+        start_date_param = self.request.GET.get("start_date")
+        end_date_param = self.request.GET.get("end_date")
         selected_month_picker = self.request.GET.get("month_picker")
         today_date = date.today()
 
-        if selected_month_picker:
-            reporting_year, reporting_month = map(int, selected_month_picker.split("-"))
+        if start_date_param and end_date_param:
+            try:
+                reporting_start_date = datetime.strptime(start_date_param, "%Y-%m-%d").date()
+                reporting_end_date = datetime.strptime(end_date_param, "%Y-%m-%d").date()
+            except (ValueError, TypeError):
+                reporting_start_date = date(today_date.year, today_date.month, 1)
+                _, last_day_of_month = monthrange(today_date.year, today_date.month)
+                reporting_end_date = date(today_date.year, today_date.month, last_day_of_month)
+        elif selected_month_picker:
+            try:
+                reporting_year, reporting_month = map(int, selected_month_picker.split("-"))
+                reporting_start_date = date(reporting_year, reporting_month, 1)
+                _, last_day_of_month = monthrange(reporting_year, reporting_month)
+                reporting_end_date = date(reporting_year, reporting_month, last_day_of_month)
+            except (ValueError, TypeError):
+                reporting_start_date = date(today_date.year, today_date.month, 1)
+                _, last_day_of_month = monthrange(today_date.year, today_date.month)
+                reporting_end_date = date(today_date.year, today_date.month, last_day_of_month)
         else:
-            reporting_year, reporting_month = today_date.year, today_date.month
+            reporting_start_date = date(today_date.year, today_date.month, 1)
+            _, last_day_of_month = monthrange(today_date.year, today_date.month)
+            reporting_end_date = date(today_date.year, today_date.month, last_day_of_month)
 
-        reporting_month_start = date(reporting_year, reporting_month, 1)
-        _, last_day_of_month = monthrange(reporting_year, reporting_month)
-        reporting_month_end = date(reporting_year, reporting_month, last_day_of_month)
+        reporting_year = reporting_start_date.year
+        reporting_month = reporting_start_date.month
+        reporting_month_start = reporting_start_date
+        reporting_month_end = reporting_end_date
 
         # --- 3. INITIALIZE CONTEXT DEFAULTS ---
         context.update({
             "salespersons": allowed_salespersons_list,
             "selected_salesperson": target_salesperson,
+            "start_date": reporting_start_date,
+            "end_date": reporting_end_date,
             "year": reporting_year, "month": reporting_month,
             "grand_total_incentive": Decimal("0.00"),
+            "grand_total_incentive_net": Decimal("0.00"),
             "payable_incentive": Decimal("0.00"),
+            "payable_tax_deducted": Decimal("0.00"),
+            "payable_incentive_net": Decimal("0.00"),
             "unpayable_incentive": Decimal("0.00"),
             "triggered_off_incentive": Decimal("0.00"),
             "total_sales": Decimal("0.00"),
             "dynamic_group_qty": Decimal("0.00"),
             "dynamic_rate_used": Decimal("0.00"),
             "historical_arrears_list": [],
-            "total_arrears_amount": Decimal("0.00")
+            "total_arrears_amount": Decimal("0.00"),
+            "total_arrears_net": Decimal("0.00"),
+            "current_month_potential": Decimal("0.00"),
+            "current_month_potential_tax": Decimal("0.00"),
+            "current_month_potential_net": Decimal("0.00"),
+            "total_breakdown_paid_qty": Decimal("0.00"),
+            "total_breakdown_gross": Decimal("0.00"),
+            "total_breakdown_tax": Decimal("0.00"),
+            "total_breakdown_net": Decimal("0.00"),
         })
 
         if not target_salesperson: return context
@@ -1235,7 +1618,7 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
         # Helper function for calculating specific item payout
         def calculate_item_earning(item_obj, monthly_vol):
             rule = all_incentive_rules.get(item_obj.item.name.strip().lower())
-            if not rule: return Decimal("0.00"), True
+            if not rule: return Decimal("0.00"), True, Decimal("0.00")
 
 
             # ---------------------------------------------
@@ -1276,7 +1659,7 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
             is_above_msp = (effective_msp == 0 or comparison_price >= effective_msp)
 
             if not is_above_msp:
-                return Decimal("0.00"), False
+                return Decimal("0.00"), False, tax_rate
 
             # Rate Resolution
             asm_rate, _ = rule.get_effective_rates
@@ -1286,54 +1669,68 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
             else:
                 applied_rate = asm_rate
             earning = (Decimal(str(item_obj.quantity)) * rule.pack_size_multiplier) * applied_rate
-            return earning, True  # Returns money and True status
+            return earning, True, tax_rate  # Returns money, True status, and tax rate
 
-        # --- 5. ARREARS ENGINE (SCANNING PAST MONTHS IN FY) ---
-        fiscal_year_start = date(reporting_year if reporting_month >= 4 else reporting_year - 1, 4, 1)
+        # --- 5. ARREARS ENGINE (SCANNING ALL PREVIOUS MONTHS BEFORE REPORTING START) ---
         historical_arrears_total = Decimal("0.00")
+        historical_arrears_total_net = Decimal("0.00")
         historical_arrears_breakdown = []
 
-        if fiscal_year_start < reporting_month_start:
-            # Loop through months from April up to the month before current
-            for past_m_idx in range(4, 13):
-                # Setup scan date for this iteration
-                scan_date = date(reporting_year, past_m_idx, 1) if past_m_idx >= 4 else date(reporting_year + 1,
-                                                                                             past_m_idx, 1)
-                if scan_date >= reporting_month_start: break
+        past_statuses_qs = CustomerVoucherStatus.objects.filter(
+            sold_by=target_salesperson,
+            voucher_type__iexact="TAX INVOICE",
+            voucher_date__lt=reporting_month_start,
+        ).order_by("voucher_date")
 
-                past_month_statuses = CustomerVoucherStatus.objects.filter(
-                    sold_by=target_salesperson, voucher_date__month=past_m_idx,
-                    voucher_date__year=scan_date.year, voucher_type__iexact="TAX INVOICE"
-                )
-                if not past_month_statuses.exists(): continue
+        if past_statuses_qs.exists():
+            past_v_ids = list(past_statuses_qs.values_list("voucher_id", flat=True))
+            paid_past_v_ids = set(
+                IncentivePaymentStatus.objects.filter(
+                    voucher_status__voucher_id__in=past_v_ids,
+                    is_paid_to_asm=True,
+                ).values_list("voucher_status__voucher_id", flat=True)
+            )
+            past_status_by_v_id = {vs.voucher_id: vs for vs in past_statuses_qs}
+            past_items_by_month = defaultdict(list)
 
-                past_month_v_ids = past_month_statuses.values_list("voucher_id", flat=True)
-                past_month_items = VoucherStockItem.objects.filter(voucher_id__in=past_month_v_ids).select_related(
-                    'item', 'voucher')
+            for pi in VoucherStockItem.objects.filter(voucher_id__in=past_v_ids).select_related("item", "voucher"):
+                vs_obj = past_status_by_v_id.get(pi.voucher_id)
+                if vs_obj and vs_obj.voucher_date:
+                    past_items_by_month[(vs_obj.voucher_date.year, vs_obj.voucher_date.month)].append(pi)
 
-                # Calculate Volume for that specific past month
+            for yr, mo in sorted(past_items_by_month.keys()):
+                month_items = past_items_by_month[(yr, mo)]
                 past_month_vol = sum([
                     pi.quantity * all_incentive_rules.get(pi.item.name.strip().lower()).pack_size_multiplier
-                    for pi in past_month_items if all_incentive_rules.get(pi.item.name.strip().lower()) and
-                    all_incentive_rules.get(pi.item.name.strip().lower()).has_dynamic_price and
-                    pi.voucher_id in [v.voucher_id for v in past_month_statuses if
-                                      v.customer_id not in blocked_customer_ids]
+                    for pi in month_items
+                    if pi.item
+                    and all_incentive_rules.get(pi.item.name.strip().lower())
+                    and all_incentive_rules.get(pi.item.name.strip().lower()).has_dynamic_price
+                    and past_status_by_v_id[pi.voucher_id].customer_id not in blocked_customer_ids
                 ])
 
                 past_month_unpaid_sum = Decimal("0.00")
-                for pi in past_month_items:
-                    # Check if accountant has NOT yet finalized this payout
-                    if not IncentivePaymentStatus.objects.filter(voucher_status__voucher_id=pi.voucher_id, is_paid_to_asm=True).exists():
-                        if past_month_statuses.get(voucher_id=pi.voucher_id).customer_id not in blocked_customer_ids:
-                            earning, _ = calculate_item_earning(pi, past_month_vol)
-                            past_month_unpaid_sum += earning
+                past_month_unpaid_net = Decimal("0.00")
+                for pi in month_items:
+                    if pi.voucher_id in paid_past_v_ids:
+                        continue
+                    if past_status_by_v_id[pi.voucher_id].customer_id in blocked_customer_ids:
+                        continue
+                    earning, _, p_tax = calculate_item_earning(pi, past_month_vol)
+                    past_month_unpaid_sum += earning
+                    p_tax_deduct = (earning * (p_tax / Decimal("100"))).quantize(Decimal("0.01"))
+                    past_month_unpaid_net += (earning - p_tax_deduct)
 
                 if past_month_unpaid_sum > 0:
-                    historical_arrears_breakdown.append(
-                        {'month': scan_date.strftime('%b'), 'amount': past_month_unpaid_sum})
+                    historical_arrears_breakdown.append({
+                        "month": date(yr, mo, 1).strftime("%b %Y"),
+                        "amount": past_month_unpaid_sum,
+                        "net_amount": past_month_unpaid_net,
+                    })
                     historical_arrears_total += past_month_unpaid_sum
+                    historical_arrears_total_net += past_month_unpaid_net
 
-        # --- 6. CURRENT MONTH CALCULATION ---
+        # --- 6. CURRENT MONTH / PERIOD CALCULATION ---
         current_voucher_statuses = CustomerVoucherStatus.objects.filter(
             sold_by=target_salesperson, voucher_type__iexact="TAX INVOICE",
             voucher_date__range=[reporting_month_start, reporting_month_end]
@@ -1348,7 +1745,7 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
         payout_status_map = {pr.voucher_status.voucher_id: True for pr in
                              IncentivePaymentStatus.objects.filter(voucher_status__voucher_id__in=current_v_ids, is_paid_to_asm=True)}
 
-        # Current Monthly Volume
+        # Current Monthly / Period Volume
         current_month_dynamic_volume = sum([
             si.quantity * all_incentive_rules.get(si.item.name.strip().lower()).pack_size_multiplier
             for si in current_line_items if all_incentive_rules.get(si.item.name.strip().lower()) and
@@ -1360,7 +1757,17 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
         product_totals_map = {}
         category_summary_map = {}
         current_month_potential = Decimal("0.00")
+        current_month_potential_tax = Decimal("0.00")
+        current_month_potential_net = Decimal("0.00")
+
         current_month_payable = Decimal("0.00")
+        current_month_payable_tax = Decimal("0.00")
+        current_month_payable_net = Decimal("0.00")
+
+        current_month_disbursed = Decimal("0.00")
+        current_month_disbursed_tax = Decimal("0.00")
+        current_month_disbursed_net = Decimal("0.00")
+
         current_month_unpayable = Decimal("0.00")
         current_month_blocked = Decimal("0.00")
         total_revenue_accumulated = Decimal("0.00")
@@ -1378,25 +1785,50 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                 party_row = item.voucher.rows.filter(ledger__icontains=item.voucher.party_name.strip()).first()
                 total_revenue_accumulated += Decimal(str(party_row.amount if party_row else (item.voucher.amount or 0)))
 
-            earning, is_item_above_msp = calculate_item_earning(item, current_month_dynamic_volume)
+            earning, is_item_above_msp, item_tax_rate = calculate_item_earning(item, current_month_dynamic_volume)
+            item_tax_deduct = (earning * (item_tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+            item_net = earning - item_tax_deduct
 
             if is_trigger_on:
                 current_month_potential += earning
+                current_month_potential_tax += item_tax_deduct
+                current_month_potential_net += item_net
+
                 if is_fully_paid:
-                    current_month_payable += earning
+                    if payout_status_map.get(item.voucher_id, False):
+                        current_month_disbursed += earning
+                        current_month_disbursed_tax += item_tax_deduct
+                        current_month_disbursed_net += item_net
+                    else:
+                        current_month_payable += earning
+                        current_month_payable_tax += item_tax_deduct
+                        current_month_payable_net += item_net
+
                     if rule:
-                        if rule.category: category_summary_map[rule.category.name] = category_summary_map.get(
-                            rule.category.name, 0) + (item.quantity * rule.pack_size_multiplier)
-                        if item.item.name not in product_totals_map:
+                        if rule.category:
+                            category_summary_map[rule.category.name] = category_summary_map.get(
+                                rule.category.name, 0) + (item.quantity * rule.pack_size_multiplier)
+
+                        prod_key = item.item.name
+                        if prod_key not in product_totals_map:
                             asm_r, _ = rule.get_effective_rates
                             final_r = (Decimal("4.00") if current_month_dynamic_volume >= 4000 else Decimal(
                                 "3.00")) if rule.has_dynamic_price else asm_r
-                            product_totals_map[item.item.name] = {"potential_payout": 0, "ready_payout": 0,
-                                                                  "paid_qty": 0, "rate": final_r}
+                            product_totals_map[prod_key] = {
+                                "potential_payout": Decimal("0.00"),
+                                "ready_payout": Decimal("0.00"),
+                                "paid_qty": Decimal("0.00"),
+                                "rate": final_r,
+                                "tax_rate": item_tax_rate,
+                                "tax_deducted": Decimal("0.00"),
+                                "after_tax_payout": Decimal("0.00"),
+                            }
 
-                        product_totals_map[item.item.name]["paid_qty"] += item.quantity
-
-                        product_totals_map[item.item.name]["ready_payout"] += earning
+                        product_totals_map[prod_key]["paid_qty"] += item.quantity
+                        product_totals_map[prod_key]["ready_payout"] += earning
+                        product_totals_map[prod_key]["tax_deducted"] += item_tax_deduct
+                        product_totals_map[prod_key]["after_tax_payout"] += item_net
+                        product_totals_map[prod_key]["tax_rate"] = item_tax_rate
                 else:
                     current_month_unpayable += earning
             else:
@@ -1410,8 +1842,16 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                 "voucher_id": item.voucher.id, "customer_id": status_obj.customer_id,
                 "payout_done": payout_status_map.get(item.voucher_id, False),
                 "is_above_msp": is_item_above_msp,
-
+                "tax_rate": item_tax_rate,
+                "tax_deducted": item_tax_deduct,
+                "earning": earning,
+                "net_earning": item_net,
             })
+
+        total_breakdown_paid_qty = sum(p["paid_qty"] for p in product_totals_map.values())
+        total_breakdown_gross = sum(p["ready_payout"] for p in product_totals_map.values())
+        total_breakdown_tax = sum(p["tax_deducted"] for p in product_totals_map.values())
+        total_breakdown_net = sum(p["after_tax_payout"] for p in product_totals_map.values())
 
         # RBAC helpers for template rendering
         emp = getattr(logged_in_user, "employee_profile", None)
@@ -1423,21 +1863,701 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
 
         # Final Summary Context
         context.update({
-            "rows": transaction_log_rows, "product_totals": product_totals_map,
+            "rows": transaction_log_rows,
+            "product_totals": product_totals_map,
+            "total_breakdown_paid_qty": total_breakdown_paid_qty,
+            "total_breakdown_gross": total_breakdown_gross,
+            "total_breakdown_tax": total_breakdown_tax,
+            "total_breakdown_net": total_breakdown_net,
             "category_summary": category_summary_map,
-            "total_sales": total_revenue_accumulated, "dynamic_group_qty": current_month_dynamic_volume,
+            "total_sales": total_revenue_accumulated,
+            "dynamic_group_qty": current_month_dynamic_volume,
             "dynamic_rate_used": Decimal("4.00") if current_month_dynamic_volume >= 4000 else (
                 Decimal("3.00") if current_month_dynamic_volume >= 1000 else 0),
             "historical_arrears_list": historical_arrears_breakdown,
             "total_arrears_amount": historical_arrears_total,
+            "total_arrears_net": historical_arrears_total_net,
             "current_month_potential": current_month_potential,
+            "current_month_potential_tax": current_month_potential_tax,
+            "current_month_potential_net": current_month_potential_net,
             "payable_incentive": current_month_payable,
+            "payable_tax_deducted": current_month_payable_tax,
+            "payable_incentive_net": current_month_payable_net,
+            "disbursed_incentive": current_month_disbursed,
+            "disbursed_tax_deducted": current_month_disbursed_tax,
+            "disbursed_incentive_net": current_month_disbursed_net,
             "unpayable_incentive": current_month_unpayable,
             "triggered_off_incentive": current_month_blocked,
             "grand_total_incentive": current_month_potential + historical_arrears_total,
+            "grand_total_incentive_net": current_month_potential_net + historical_arrears_total_net,
+            "start_date": reporting_start_date,
+            "end_date": reporting_end_date,
+            "year": reporting_start_date.year,
+            "month": reporting_start_date.month,
             "is_superuser": logged_in_user.is_superuser,
             "can_view_all": is_all_viewer,
             "can_manage_triggers": bool(logged_in_user.is_superuser or can(logged_in_user, "incentive.manage_config") or can(logged_in_user, "incentive.manage_payout")),
             "user_roles": user_roles,
         })
         return context
+
+
+class RSMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
+    """Admin/Accountant payout control dashboard for Regional Sales Managers (RSMs)."""
+    template_name = "incentive_calculator/rsm_incentive_admin.html"
+    rbac_permission = "incentive.manage_payout"
+
+    @staticmethod
+    def _compute_rsm_item(item, asm_vol, rules_map, gst_map):
+        rule = rules_map.get(item.item.name.strip().lower()) if item.item else None
+        if not rule:
+            return Decimal("0.00"), Decimal("0.00"), Decimal("0.00"), Decimal("0.00"), True
+
+        unit_price_ex = (Decimal(str(item.amount)) / Decimal(str(item.quantity))) if item.quantity > 0 else Decimal("0.00")
+        pp = gst_map.get(item.item_id)
+        base_tax = Decimal(str(pp.tax_rate)) if pp else Decimal("0.00")
+        v_date = item.voucher.date if (hasattr(item, "voucher") and item.voucher) else None
+        tax_rate, effective_msp = get_effective_product_tax_and_msp(item.item.name, v_date, base_tax, rule.msp)
+        unit_price_inc = unit_price_ex * (Decimal("1") + (tax_rate / Decimal("100")))
+        comp_price = effective_msp if Decimal("0") < (effective_msp - unit_price_inc) <= Decimal("1.00") else unit_price_inc
+        is_above_msp = (effective_msp == 0 or comp_price >= effective_msp)
+
+        if not is_above_msp:
+            return Decimal("0.00"), Decimal("0.00"), Decimal("0.00"), tax_rate, False
+
+        _, rsm_base = rule.get_effective_rates
+        rsm_rate = (Decimal("1.00") if asm_vol >= 1000 else Decimal("0.00")) if rule.has_dynamic_price else rsm_base
+        gross = (Decimal(str(item.quantity)) * rule.pack_size_multiplier) * rsm_rate
+        tax_deduct = (gross * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+        net = gross - tax_deduct
+        return gross, tax_deduct, net, tax_rate, True
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        rsms = get_rsm_salespersons_qs()
+        start_date, end_date = resolve_date_range(self.request)
+        selected_rsm_id = self.request.GET.get("rsm")
+        selected_rsm = rsms.filter(id=selected_rsm_id).first() if selected_rsm_id else None
+
+        ctx.update({
+            "rsms": rsms,
+            "selected_rsm": selected_rsm,
+            "start_date": start_date,
+            "end_date": end_date,
+            "grand_potential_gross": Decimal("0.00"),
+            "grand_potential_net": Decimal("0.00"),
+            "payout_ready_gross": Decimal("0.00"),
+            "payout_ready_net": Decimal("0.00"),
+            "already_paid_gross": Decimal("0.00"),
+            "already_paid_net": Decimal("0.00"),
+            "pending_gross": Decimal("0.00"),
+            "pending_net": Decimal("0.00"),
+            "total_sales": Decimal("0.00"),
+            "dynamic_group_qty": Decimal("0.00"),
+            "category_summary": {},
+            "rows": [],
+            "product_totals": {},
+            "arrears_list": [],
+            "total_arrears_gross": Decimal("0.00"),
+            "total_arrears_net": Decimal("0.00"),
+        })
+        if not selected_rsm:
+            return ctx
+
+        rules_map = {r.product.name.strip().lower(): r for r in ProductIncentive.objects.select_related("product", "category").all()}
+        gst_map = {pp.product_id: pp for pp in ProductPrice.objects.only("product_id", "tax_rate")}
+        blocked_ids = set(CustomerIncentiveTrigger.objects.filter(is_enabled=False).values_list("customer_id", flat=True))
+        team_asm_ids = list(selected_rsm.team_members.values_list("id", flat=True))
+
+        statuses = CustomerVoucherStatus.objects.filter(
+            sold_by_id__in=team_asm_ids,
+            voucher_type__iexact="TAX INVOICE",
+            voucher_date__range=[start_date, end_date],
+        ).select_related("voucher", "customer", "sold_by").order_by("voucher_date", "voucher__voucher_number")
+
+        v_ids = list(statuses.values_list("voucher_id", flat=True))
+        vs_map = {vs.voucher_id: vs for vs in statuses}
+        line_items = list(VoucherStockItem.objects.filter(voucher_id__in=v_ids).select_related("item", "voucher"))
+        payout_map = {
+            p.voucher_status.voucher_id: p
+            for p in IncentivePaymentStatus.objects.filter(voucher_status__voucher_id__in=v_ids)
+        }
+
+        asm_vol_map = defaultdict(Decimal)
+        for item in line_items:
+            vs = vs_map.get(item.voucher_id)
+            rule = rules_map.get(item.item.name.strip().lower()) if item.item else None
+            if vs and rule and rule.has_dynamic_price and vs.customer_id not in blocked_ids:
+                asm_vol_map[vs.sold_by_id] += Decimal(str(item.quantity)) * rule.pack_size_multiplier
+
+        rows = []
+        product_totals = {}
+        category_summary = {}
+        grand_pot_g = grand_pot_n = Decimal("0.00")
+        ready_g = ready_n = Decimal("0.00")
+        paid_g = paid_n = Decimal("0.00")
+        pend_g = pend_n = Decimal("0.00")
+        dyn_qty_total = Decimal("0.00")
+
+        for item in line_items:
+            vs = vs_map.get(item.voucher_id)
+            if not vs or not item.item:
+                continue
+            rule = rules_map.get(item.item.name.strip().lower())
+            is_trigger_on = vs.customer_id not in blocked_ids
+            is_paid_cust = bool(vs.is_fully_paid or vs.unpaid_amount == 0)
+            p_rec = payout_map.get(item.voucher_id)
+            payout_done = bool(p_rec and p_rec.is_paid_to_rsm)
+
+            gross, tax_ded, net, t_rate, is_above_msp = self._compute_rsm_item(
+                item, asm_vol_map[vs.sold_by_id], rules_map, gst_map
+            )
+
+            if is_trigger_on and rule:
+                if rule.has_dynamic_price:
+                    dyn_qty_total += Decimal(str(item.quantity)) * rule.pack_size_multiplier
+                if rule.category:
+                    category_summary[rule.category.name] = category_summary.get(rule.category.name, 0) + int(item.quantity)
+
+                grand_pot_g += gross
+                grand_pot_n += net
+                if payout_done:
+                    paid_g += gross
+                    paid_n += net
+                elif is_paid_cust:
+                    ready_g += gross
+                    ready_n += net
+                else:
+                    pend_g += gross
+                    pend_n += net
+
+                if is_paid_cust:
+                    p_name = item.item.name
+                    if p_name not in product_totals:
+                        product_totals[p_name] = {
+                            "paid_qty": Decimal("0"), "tax_rate": t_rate,
+                            "gross": Decimal("0.00"), "tax": Decimal("0.00"), "net": Decimal("0.00"),
+                        }
+                    product_totals[p_name]["paid_qty"] += Decimal(str(item.quantity))
+                    product_totals[p_name]["gross"] += gross
+                    product_totals[p_name]["tax"] += tax_ded
+                    product_totals[p_name]["net"] += net
+
+            if not rule or not is_above_msp or gross <= 0:
+                continue
+
+            rows.append({
+                "date": vs.voucher_date,
+                "asm_name": vs.sold_by.name if vs.sold_by else "-",
+                "customer": vs.customer.name if vs.customer else vs.voucher.party_name,
+                "voucher_id": vs.voucher_id,
+                "voucher_no": vs.voucher.voucher_number if vs.voucher else vs.voucher_id,
+                "product": item.item.name,
+                "quantity": item.quantity,
+                "tax_rate": t_rate,
+                "gross": gross,
+                "tax_deducted": tax_ded,
+                "net": net,
+                "is_fully_paid": is_paid_cust,
+                "is_trigger_on": is_trigger_on,
+                "is_above_msp": is_above_msp,
+                "payout_done": payout_done,
+            })
+
+        # Previous Months Unpaid Arrears (< start_date, is_paid_to_rsm=False)
+        arrears_list = []
+        tot_arr_g = tot_arr_n = Decimal("0.00")
+        past_statuses = CustomerVoucherStatus.objects.filter(
+            sold_by_id__in=team_asm_ids, voucher_type__iexact="TAX INVOICE", voucher_date__lt=start_date
+        ).order_by("voucher_date")
+        if past_statuses.exists():
+            past_v_ids = list(past_statuses.values_list("voucher_id", flat=True))
+            past_paid_ids = set(
+                IncentivePaymentStatus.objects.filter(
+                    voucher_status__voucher_id__in=past_v_ids, is_paid_to_rsm=True
+                ).values_list("voucher_status__voucher_id", flat=True)
+            )
+            past_vs_map = {vs.voucher_id: vs for vs in past_statuses}
+            past_asm_vol = defaultdict(Decimal)
+            past_by_month = defaultdict(list)
+            for pi in VoucherStockItem.objects.filter(voucher_id__in=past_v_ids).select_related("item", "voucher"):
+                vs = past_vs_map.get(pi.voucher_id)
+                if not vs or not vs.voucher_date:
+                    continue
+                ym = (vs.voucher_date.year, vs.voucher_date.month)
+                past_by_month[ym].append(pi)
+                r = rules_map.get(pi.item.name.strip().lower()) if pi.item else None
+                if r and r.has_dynamic_price and vs.customer_id not in blocked_ids:
+                    past_asm_vol[(vs.sold_by_id, ym[0], ym[1])] += Decimal(str(pi.quantity)) * r.pack_size_multiplier
+
+            for yr, mo in sorted(past_by_month.keys()):
+                mg = mn = Decimal("0.00")
+                for pi in past_by_month[(yr, mo)]:
+                    if pi.voucher_id in past_paid_ids:
+                        continue
+                    vs = past_vs_map[pi.voucher_id]
+                    if vs.customer_id in blocked_ids:
+                        continue
+                    g, _, n, _, _ = self._compute_rsm_item(pi, past_asm_vol[(vs.sold_by_id, yr, mo)], rules_map, gst_map)
+                    mg += g
+                    mn += n
+                if mg > 0:
+                    arrears_list.append({"month": date(yr, mo, 1).strftime("%b %Y"), "amount": mg, "net_amount": mn})
+                    tot_arr_g += mg
+                    tot_arr_n += mn
+
+        ctx.update({
+            "rows": rows,
+            "product_totals": product_totals,
+            "category_summary": category_summary,
+            "total_sales": sum([Decimal(str(vs.voucher_amount or 0)) for vs in statuses]),
+            "dynamic_group_qty": dyn_qty_total,
+            "grand_potential_gross": grand_pot_g,
+            "grand_potential_net": grand_pot_n,
+            "payout_ready_gross": ready_g,
+            "payout_ready_net": ready_n,
+            "already_paid_gross": paid_g,
+            "already_paid_net": paid_n,
+            "pending_gross": pend_g,
+            "pending_net": pend_n,
+            "arrears_list": arrears_list,
+            "total_arrears_gross": tot_arr_g,
+            "total_arrears_net": tot_arr_n,
+        })
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        action = request.POST.get("action")
+        rsm_id = request.POST.get("rsm")
+        start_str = request.POST.get("start_date")
+        end_str = request.POST.get("end_date")
+        voucher_id = request.POST.get("voucher_id")
+
+        def get_redirect():
+            params = []
+            if rsm_id:
+                params.append(f"rsm={rsm_id}")
+            if start_str:
+                params.append(f"start_date={start_str}")
+            if end_str:
+                params.append(f"end_date={end_str}")
+            return redirect(f"{request.path}?{'&'.join(params)}" if params else request.path)
+
+        selected_rsm = get_rsm_salespersons_qs().filter(id=rsm_id).first() if rsm_id else None
+        if not selected_rsm and action in ("bulk_pay", "bulk_unpay"):
+            messages.error(request, "Please select a valid RSM.")
+            return get_redirect()
+
+        start_date, end_date = resolve_date_range(request)
+        rules_map = {r.product.name.strip().lower(): r for r in ProductIncentive.objects.select_related("product", "category").all()}
+        gst_map = {pp.product_id: pp for pp in ProductPrice.objects.only("product_id", "tax_rate")}
+        blocked_ids = set(CustomerIncentiveTrigger.objects.filter(is_enabled=False).values_list("customer_id", flat=True))
+
+        def compute_vouchers_net(asm_ids):
+            statuses = CustomerVoucherStatus.objects.filter(
+                sold_by_id__in=asm_ids, voucher_type__iexact="TAX INVOICE", voucher_date__range=[start_date, end_date]
+            ).select_related("voucher")
+            v_ids = list(statuses.values_list("voucher_id", flat=True))
+            vs_map = {vs.voucher_id: vs for vs in statuses}
+            items = list(VoucherStockItem.objects.filter(voucher_id__in=v_ids).select_related("item", "voucher"))
+            asm_vol = defaultdict(Decimal)
+            for it in items:
+                vs = vs_map.get(it.voucher_id)
+                r = rules_map.get(it.item.name.strip().lower()) if it.item else None
+                if vs and r and r.has_dynamic_price and vs.customer_id not in blocked_ids:
+                    asm_vol[vs.sold_by_id] += Decimal(str(it.quantity)) * r.pack_size_multiplier
+            v_net = defaultdict(Decimal)
+            for it in items:
+                vs = vs_map.get(it.voucher_id)
+                if not vs or vs.customer_id in blocked_ids:
+                    continue
+                _, _, net, _, _ = self._compute_rsm_item(it, asm_vol[vs.sold_by_id], rules_map, gst_map)
+                v_net[it.voucher_id] += net
+            return statuses, v_net
+
+        if action == "bulk_pay":
+            team_asm_ids = list(selected_rsm.team_members.values_list("id", flat=True))
+            statuses, v_net = compute_vouchers_net(team_asm_ids)
+            count, total_amt = 0, Decimal("0.00")
+            for vs in statuses:
+                if (vs.is_fully_paid or vs.unpaid_amount == 0) and vs.customer_id not in blocked_ids:
+                    amt = v_net.get(vs.voucher_id, Decimal("0.00"))
+                    if amt <= 0:
+                        continue
+                    rec, _ = IncentivePaymentStatus.objects.get_or_create(
+                        voucher_status=vs, defaults={"amount_frozen": Decimal("0.00")}
+                    )
+                    rec.is_paid_to_rsm = True
+                    rec.rsm_paid_at = timezone.now()
+                    rec.rsm_paid_by = request.user
+                    rec.rsm_amount_frozen = amt
+                    rec.save()
+                    count += 1
+                    total_amt += amt
+            messages.success(request, f"Marked {count} invoices as PAID to RSM {selected_rsm.name} (Net: ₹{total_amt:,.2f}).")
+        elif action == "bulk_unpay":
+            team_asm_ids = list(selected_rsm.team_members.values_list("id", flat=True))
+            v_ids = CustomerVoucherStatus.objects.filter(
+                sold_by_id__in=team_asm_ids, voucher_type__iexact="TAX INVOICE", voucher_date__range=[start_date, end_date]
+            ).values_list("voucher_id", flat=True)
+            updated = IncentivePaymentStatus.objects.filter(
+                voucher_status__voucher_id__in=v_ids, is_paid_to_rsm=True
+            ).update(is_paid_to_rsm=False, rsm_paid_at=None, rsm_paid_by=None, rsm_amount_frozen=Decimal("0.00"))
+            messages.info(request, f"Reverted {updated} RSM paid invoices to UNPAID for {selected_rsm.name}.")
+        elif action == "pay_single" and voucher_id:
+            vs = get_object_or_404(CustomerVoucherStatus, voucher_id=voucher_id)
+            _, v_net = compute_vouchers_net([vs.sold_by_id] if vs.sold_by_id else [])
+            amt = v_net.get(vs.voucher_id, Decimal("0.00"))
+            rec, _ = IncentivePaymentStatus.objects.get_or_create(
+                voucher_status=vs, defaults={"amount_frozen": Decimal("0.00")}
+            )
+            rec.is_paid_to_rsm = True
+            rec.rsm_paid_at = timezone.now()
+            rec.rsm_paid_by = request.user
+            rec.rsm_amount_frozen = amt
+            rec.save()
+            messages.success(request, f"Voucher #{vs.voucher.voucher_number} marked as PAID to RSM (Net: ₹{amt:,.2f}).")
+        elif action == "unpay" and voucher_id:
+            IncentivePaymentStatus.objects.filter(voucher_status__voucher_id=voucher_id).update(
+                is_paid_to_rsm=False, rsm_paid_at=None, rsm_paid_by=None, rsm_amount_frozen=Decimal("0.00")
+            )
+            messages.success(request, "Voucher marked as UNPAID for RSM.")
+        return get_redirect()
+
+
+class SalesHeadIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
+    """Admin/Accountant payout control dashboard for Sales Head."""
+    template_name = "incentive_calculator/sales_head_incentive_admin.html"
+    rbac_permission = "incentive.manage_payout"
+
+    @staticmethod
+    def _eligible_sp_ids():
+        return list(
+            SalesPerson.objects.exclude(get_salesperson_exclusion_q()).filter(
+                user__employee_profile__role_assignments__role__role_key__in=["rsm", "asm", "salesperson"],
+                user__employee_profile__role_assignments__is_active=True,
+            ).values_list("id", flat=True).distinct()
+        )
+
+    @staticmethod
+    def _compute_sh_item(item, sp, sp_rev, sp_vol, rules_map, gst_map):
+        rule = rules_map.get(item.item.name.strip().lower()) if item.item else None
+        if not rule:
+            return Decimal("0.00"), Decimal("0.00"), Decimal("0.00"), Decimal("0.00"), True
+
+        unit_price_ex = (Decimal(str(item.amount)) / Decimal(str(item.quantity))) if item.quantity > 0 else Decimal("0.00")
+        pp = gst_map.get(item.item_id)
+        base_tax = Decimal(str(pp.tax_rate)) if pp else Decimal("0.00")
+        v_date = item.voucher.date if (hasattr(item, "voucher") and item.voucher) else None
+        tax_rate, effective_msp = get_effective_product_tax_and_msp(item.item.name, v_date, base_tax, rule.msp)
+        unit_price_inc = unit_price_ex * (Decimal("1") + (tax_rate / Decimal("100")))
+        comp_price = effective_msp if Decimal("0") < (effective_msp - unit_price_inc) <= Decimal("1.00") else unit_price_inc
+        is_above_msp = (effective_msp == 0 or comp_price >= effective_msp)
+
+        role_type = get_salesperson_role_type(sp)
+        is_rsm = (role_type == "RSM")
+        target_amt = 500000 if is_rsm else 200000
+
+        if sp_rev < target_amt or not is_above_msp:
+            return Decimal("0.00"), Decimal("0.00"), Decimal("0.00"), tax_rate, is_above_msp
+
+        _, rsm_cascade = rule.get_effective_rates
+        qty_mult = Decimal(str(item.quantity)) * rule.pack_size_multiplier
+        if is_rsm:
+            gross = qty_mult * (Decimal("1.00") if rule.has_dynamic_price else rsm_cascade)
+        else:
+            if rule.has_dynamic_price:
+                gross = qty_mult * Decimal("1.00") if sp_vol >= 1000 else Decimal("0.00")
+            else:
+                gross = qty_mult * (rsm_cascade * Decimal("0.5"))
+
+        tax_deduct = (gross * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
+        net = gross - tax_deduct
+        return gross, tax_deduct, net, tax_rate, is_above_msp
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        sh_profile = get_sales_head_profile()
+        sh_name = sh_profile.name if sh_profile else "Sales Head"
+        start_date, end_date = resolve_date_range(self.request)
+        eligible_ids = self._eligible_sp_ids()
+        team_members = SalesPerson.objects.filter(id__in=eligible_ids).order_by("name")
+        selected_member_id = self.request.GET.get("member")
+
+        rules_map = {r.product.name.strip().lower(): r for r in ProductIncentive.objects.select_related("product", "category").all()}
+        gst_map = {pp.product_id: pp for pp in ProductPrice.objects.only("product_id", "tax_rate")}
+        blocked_ids = set(CustomerIncentiveTrigger.objects.filter(is_enabled=False).values_list("customer_id", flat=True))
+
+        all_statuses = CustomerVoucherStatus.objects.filter(
+            sold_by_id__in=eligible_ids,
+            voucher_type__iexact="TAX INVOICE",
+            voucher_date__range=[start_date, end_date],
+        ).select_related("voucher", "customer", "sold_by", "sold_by__manager").order_by("voucher_date", "voucher__voucher_number")
+
+        all_v_ids = list(all_statuses.values_list("voucher_id", flat=True))
+        all_vs_map = {vs.voucher_id: vs for vs in all_statuses}
+        all_items = list(VoucherStockItem.objects.filter(voucher_id__in=all_v_ids).select_related("item", "voucher"))
+
+        sp_rev_map = defaultdict(Decimal)
+        for vs in all_statuses:
+            sp_rev_map[vs.sold_by_id] += Decimal(str(vs.voucher_amount or 0))
+
+        sp_vol_map = defaultdict(Decimal)
+        for it in all_items:
+            vs = all_vs_map.get(it.voucher_id)
+            r = rules_map.get(it.item.name.strip().lower()) if it.item else None
+            if vs and r and r.has_dynamic_price and vs.customer_id not in blocked_ids:
+                sp_vol_map[vs.sold_by_id] += Decimal(str(it.quantity)) * r.pack_size_multiplier
+
+        payout_map = {
+            p.voucher_status.voucher_id: p
+            for p in IncentivePaymentStatus.objects.filter(voucher_status__voucher_id__in=all_v_ids)
+        }
+
+        rows = []
+        product_totals = {}
+        category_summary = {}
+        grand_pot_g = grand_pot_n = Decimal("0.00")
+        ready_g = ready_n = Decimal("0.00")
+        paid_g = paid_n = Decimal("0.00")
+        pend_g = pend_n = Decimal("0.00")
+        filtered_sales = Decimal("0.00")
+        seen_vouchers = set()
+
+        for item in all_items:
+            vs = all_vs_map.get(item.voucher_id)
+            if not vs or not item.item:
+                continue
+            if selected_member_id and str(vs.sold_by_id) != str(selected_member_id):
+                continue
+
+            if vs.voucher_id not in seen_vouchers:
+                seen_vouchers.add(vs.voucher_id)
+                filtered_sales += Decimal(str(vs.voucher_amount or 0))
+
+            rule = rules_map.get(item.item.name.strip().lower())
+            is_trigger_on = vs.customer_id not in blocked_ids
+            is_paid_cust = bool(vs.is_fully_paid or vs.unpaid_amount == 0)
+            p_rec = payout_map.get(item.voucher_id)
+            payout_done = bool(p_rec and p_rec.is_paid_to_sh)
+
+            gross, tax_ded, net, t_rate, is_above_msp = self._compute_sh_item(
+                item, vs.sold_by, sp_rev_map[vs.sold_by_id], sp_vol_map[vs.sold_by_id], rules_map, gst_map
+            )
+
+            if is_trigger_on and rule:
+                if rule.category:
+                    category_summary[rule.category.name] = category_summary.get(rule.category.name, 0) + int(item.quantity)
+
+                grand_pot_g += gross
+                grand_pot_n += net
+                if payout_done:
+                    paid_g += gross
+                    paid_n += net
+                elif is_paid_cust:
+                    ready_g += gross
+                    ready_n += net
+                else:
+                    pend_g += gross
+                    pend_n += net
+
+                if is_paid_cust:
+                    p_name = item.item.name
+                    if p_name not in product_totals:
+                        product_totals[p_name] = {
+                            "paid_qty": Decimal("0"), "tax_rate": t_rate,
+                            "gross": Decimal("0.00"), "tax": Decimal("0.00"), "net": Decimal("0.00"),
+                        }
+                    product_totals[p_name]["paid_qty"] += Decimal(str(item.quantity))
+                    product_totals[p_name]["gross"] += gross
+                    product_totals[p_name]["tax"] += tax_ded
+                    product_totals[p_name]["net"] += net
+
+            if not rule or not is_above_msp or gross <= 0:
+                continue
+
+            rows.append({
+                "date": vs.voucher_date,
+                "salesperson_name": vs.sold_by.name if vs.sold_by else "-",
+                "customer": vs.customer.name if vs.customer else vs.voucher.party_name,
+                "voucher_id": vs.voucher_id,
+                "voucher_no": vs.voucher.voucher_number if vs.voucher else vs.voucher_id,
+                "product": item.item.name,
+                "quantity": item.quantity,
+                "tax_rate": t_rate,
+                "gross": gross,
+                "tax_deducted": tax_ded,
+                "net": net,
+                "is_fully_paid": is_paid_cust,
+                "is_trigger_on": is_trigger_on,
+                "is_above_msp": is_above_msp,
+                "payout_done": payout_done,
+            })
+
+        # Previous Months Unpaid Arrears (< start_date, is_paid_to_sh=False)
+        arrears_list = []
+        tot_arr_g = tot_arr_n = Decimal("0.00")
+        past_statuses = CustomerVoucherStatus.objects.filter(
+            sold_by_id__in=eligible_ids, voucher_type__iexact="TAX INVOICE", voucher_date__lt=start_date
+        ).select_related("sold_by", "sold_by__manager").order_by("voucher_date")
+        if past_statuses.exists():
+            past_v_ids = list(past_statuses.values_list("voucher_id", flat=True))
+            past_paid_ids = set(
+                IncentivePaymentStatus.objects.filter(
+                    voucher_status__voucher_id__in=past_v_ids, is_paid_to_sh=True
+                ).values_list("voucher_status__voucher_id", flat=True)
+            )
+            past_vs_map = {vs.voucher_id: vs for vs in past_statuses}
+            past_rev = defaultdict(Decimal)
+            past_vol = defaultdict(Decimal)
+            past_by_month = defaultdict(list)
+
+            for vs in past_statuses:
+                if vs.voucher_date:
+                    past_rev[(vs.sold_by_id, vs.voucher_date.year, vs.voucher_date.month)] += Decimal(str(vs.voucher_amount or 0))
+            for pi in VoucherStockItem.objects.filter(voucher_id__in=past_v_ids).select_related("item", "voucher"):
+                vs = past_vs_map.get(pi.voucher_id)
+                if not vs or not vs.voucher_date:
+                    continue
+                ym = (vs.voucher_date.year, vs.voucher_date.month)
+                past_by_month[ym].append(pi)
+                r = rules_map.get(pi.item.name.strip().lower()) if pi.item else None
+                if r and r.has_dynamic_price and vs.customer_id not in blocked_ids:
+                    past_vol[(vs.sold_by_id, ym[0], ym[1])] += Decimal(str(pi.quantity)) * r.pack_size_multiplier
+
+            for yr, mo in sorted(past_by_month.keys()):
+                mg = mn = Decimal("0.00")
+                for pi in past_by_month[(yr, mo)]:
+                    if pi.voucher_id in past_paid_ids:
+                        continue
+                    vs = past_vs_map[pi.voucher_id]
+                    if vs.customer_id in blocked_ids:
+                        continue
+                    if selected_member_id and str(vs.sold_by_id) != str(selected_member_id):
+                        continue
+                    g, _, n, _, _ = self._compute_sh_item(
+                        pi, vs.sold_by, past_rev[(vs.sold_by_id, yr, mo)], past_vol[(vs.sold_by_id, yr, mo)], rules_map, gst_map
+                    )
+                    mg += g
+                    mn += n
+                if mg > 0:
+                    arrears_list.append({"month": date(yr, mo, 1).strftime("%b %Y"), "amount": mg, "net_amount": mn})
+                    tot_arr_g += mg
+                    tot_arr_n += mn
+
+        ctx.update({
+            "sh_name": sh_name,
+            "team_members": team_members,
+            "selected_member_id": selected_member_id or "",
+            "start_date": start_date,
+            "end_date": end_date,
+            "rows": rows,
+            "product_totals": product_totals,
+            "category_summary": category_summary,
+            "total_sales": filtered_sales,
+            "grand_potential_gross": grand_pot_g,
+            "grand_potential_net": grand_pot_n,
+            "payout_ready_gross": ready_g,
+            "payout_ready_net": ready_n,
+            "already_paid_gross": paid_g,
+            "already_paid_net": paid_n,
+            "pending_gross": pend_g,
+            "pending_net": pend_n,
+            "arrears_list": arrears_list,
+            "total_arrears_gross": tot_arr_g,
+            "total_arrears_net": tot_arr_n,
+        })
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        action = request.POST.get("action")
+        member_id = request.POST.get("member")
+        start_str = request.POST.get("start_date")
+        end_str = request.POST.get("end_date")
+        voucher_id = request.POST.get("voucher_id")
+
+        def get_redirect():
+            params = []
+            if member_id:
+                params.append(f"member={member_id}")
+            if start_str:
+                params.append(f"start_date={start_str}")
+            if end_str:
+                params.append(f"end_date={end_str}")
+            return redirect(f"{request.path}?{'&'.join(params)}" if params else request.path)
+
+        start_date, end_date = resolve_date_range(request)
+        eligible_ids = self._eligible_sp_ids()
+        rules_map = {r.product.name.strip().lower(): r for r in ProductIncentive.objects.select_related("product", "category").all()}
+        gst_map = {pp.product_id: pp for pp in ProductPrice.objects.only("product_id", "tax_rate")}
+        blocked_ids = set(CustomerIncentiveTrigger.objects.filter(is_enabled=False).values_list("customer_id", flat=True))
+
+        statuses = CustomerVoucherStatus.objects.filter(
+            sold_by_id__in=eligible_ids, voucher_type__iexact="TAX INVOICE", voucher_date__range=[start_date, end_date]
+        ).select_related("voucher", "sold_by", "sold_by__manager")
+        v_ids = list(statuses.values_list("voucher_id", flat=True))
+        vs_map = {vs.voucher_id: vs for vs in statuses}
+        items = list(VoucherStockItem.objects.filter(voucher_id__in=v_ids).select_related("item", "voucher"))
+
+        sp_rev = defaultdict(Decimal)
+        for vs in statuses:
+            sp_rev[vs.sold_by_id] += Decimal(str(vs.voucher_amount or 0))
+        sp_vol = defaultdict(Decimal)
+        for it in items:
+            vs = vs_map.get(it.voucher_id)
+            r = rules_map.get(it.item.name.strip().lower()) if it.item else None
+            if vs and r and r.has_dynamic_price and vs.customer_id not in blocked_ids:
+                sp_vol[vs.sold_by_id] += Decimal(str(it.quantity)) * r.pack_size_multiplier
+
+        v_net = defaultdict(Decimal)
+        for it in items:
+            vs = vs_map.get(it.voucher_id)
+            if not vs or vs.customer_id in blocked_ids:
+                continue
+            _, _, net, _, _ = self._compute_sh_item(it, vs.sold_by, sp_rev[vs.sold_by_id], sp_vol[vs.sold_by_id], rules_map, gst_map)
+            v_net[it.voucher_id] += net
+
+        if action == "bulk_pay":
+            count, total_amt = 0, Decimal("0.00")
+            for vs in statuses:
+                if member_id and str(vs.sold_by_id) != str(member_id):
+                    continue
+                if (vs.is_fully_paid or vs.unpaid_amount == 0) and vs.customer_id not in blocked_ids:
+                    amt = v_net.get(vs.voucher_id, Decimal("0.00"))
+                    if amt <= 0:
+                        continue
+                    rec, _ = IncentivePaymentStatus.objects.get_or_create(
+                        voucher_status=vs, defaults={"amount_frozen": Decimal("0.00")}
+                    )
+                    rec.is_paid_to_sh = True
+                    rec.sh_paid_at = timezone.now()
+                    rec.sh_paid_by = request.user
+                    rec.sh_amount_frozen = amt
+                    rec.save()
+                    count += 1
+                    total_amt += amt
+            messages.success(request, f"Marked {count} invoices as PAID to Sales Head (Net: ₹{total_amt:,.2f}).")
+        elif action == "bulk_unpay":
+            target_qs = statuses.filter(sold_by_id=member_id) if member_id else statuses
+            updated = IncentivePaymentStatus.objects.filter(
+                voucher_status__voucher_id__in=target_qs.values_list("voucher_id", flat=True), is_paid_to_sh=True
+            ).update(is_paid_to_sh=False, sh_paid_at=None, sh_paid_by=None, sh_amount_frozen=Decimal("0.00"))
+            messages.info(request, f"Reverted {updated} Sales Head paid invoices to UNPAID.")
+        elif action == "pay_single" and voucher_id:
+            vs = get_object_or_404(CustomerVoucherStatus, voucher_id=voucher_id)
+            amt = v_net.get(vs.voucher_id, Decimal("0.00"))
+            rec, _ = IncentivePaymentStatus.objects.get_or_create(
+                voucher_status=vs, defaults={"amount_frozen": Decimal("0.00")}
+            )
+            rec.is_paid_to_sh = True
+            rec.sh_paid_at = timezone.now()
+            rec.sh_paid_by = request.user
+            rec.sh_amount_frozen = amt
+            rec.save()
+            messages.success(request, f"Voucher #{vs.voucher.voucher_number} marked as PAID to Sales Head (Net: ₹{amt:,.2f}).")
+        elif action == "unpay" and voucher_id:
+            IncentivePaymentStatus.objects.filter(voucher_status__voucher_id=voucher_id).update(
+                is_paid_to_sh=False, sh_paid_at=None, sh_paid_by=None, sh_amount_frozen=Decimal("0.00")
+            )
+            messages.success(request, "Voucher marked as UNPAID for Sales Head.")
+        return get_redirect()

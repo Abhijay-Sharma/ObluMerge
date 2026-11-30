@@ -108,7 +108,31 @@ class IncentivePaymentStatus(models.Model):
     )
 
     # Lead's requirement: Freeze the amount so future rate changes don't affect history
-    amount_frozen = models.DecimalField(max_digits=14, decimal_places=2)
+    amount_frozen = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+
+    # RSM Payout Tracking
+    is_paid_to_rsm = models.BooleanField(default=False)
+    rsm_paid_at = models.DateTimeField(null=True, blank=True)
+    rsm_paid_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="rsm_payouts_marked"
+    )
+    rsm_amount_frozen = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+
+    # Sales Head Payout Tracking
+    is_paid_to_sh = models.BooleanField(default=False)
+    sh_paid_at = models.DateTimeField(null=True, blank=True)
+    sh_paid_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="sh_payouts_marked"
+    )
+    sh_amount_frozen = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
 
 
 

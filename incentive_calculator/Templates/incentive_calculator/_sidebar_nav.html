@@ -1,0 +1,455 @@
+{# Shared Role-Based Hamburger Sidebar + Calendar & Mobile UI Enhancements #}
+<style>
+  :root {
+    --oblu-sb-bg: #121516;
+    --oblu-sb-surface: #1b1f21;
+    --oblu-sb-border: #2c3135;
+    --oblu-sb-text: #eef2f3;
+    --oblu-sb-muted: #94a3b8;
+    --oblu-sb-accent: #00ff99;
+    --oblu-sb-accent-text: #06281c;
+    --oblu-input-bg: #1e2226;
+    --oblu-input-text: #f3f4f6;
+    --oblu-input-border: #3c4248;
+  }
+
+  body.light,
+  body.light-mode,
+  html[data-bs-theme="light"] {
+    --oblu-sb-bg: #ffffff;
+    --oblu-sb-surface: #f4f7f6;
+    --oblu-sb-border: #dde3e6;
+    --oblu-sb-text: #111827;
+    --oblu-sb-muted: #64748b;
+    --oblu-sb-accent: #0b9e63;
+    --oblu-sb-accent-text: #ffffff;
+    --oblu-input-bg: #ffffff;
+    --oblu-input-text: #111827;
+    --oblu-input-border: #cbd5e1;
+  }
+
+  /* Hamburger Trigger Button */
+  .oblu-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: var(--oblu-sb-surface);
+    color: var(--oblu-sb-text);
+    border: 1px solid var(--oblu-sb-border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.2s ease, transform 0.15s ease, background 0.2s ease;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .oblu-menu-btn:hover {
+    border-color: var(--oblu-sb-accent);
+    transform: translateY(-1px);
+  }
+  .oblu-menu-icon {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 18px;
+  }
+  .oblu-menu-icon span {
+    display: block;
+    height: 2px;
+    width: 100%;
+    background: var(--oblu-sb-accent);
+    border-radius: 2px;
+  }
+
+  /* Backdrop */
+  .oblu-sb-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(2px);
+    z-index: 9998;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  .oblu-sb-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* Slide-out Drawer */
+  .oblu-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    height: 100dvh;
+    width: 290px;
+    max-width: 86vw;
+    background: var(--oblu-sb-bg);
+    color: var(--oblu-sb-text);
+    border-right: 1px solid var(--oblu-sb-border);
+    z-index: 9999;
+    transform: translateX(-105%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    display: flex;
+    flex-direction: column;
+    box-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
+    font-family: 'Segoe UI', 'Inter', Roboto, sans-serif;
+  }
+  .oblu-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .oblu-sb-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--oblu-sb-border);
+  }
+  .oblu-sb-brand {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--oblu-sb-accent);
+    letter-spacing: -0.3px;
+  }
+  .oblu-sb-role-pill {
+    display: inline-block;
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--oblu-sb-surface);
+    border: 1px solid var(--oblu-sb-border);
+    color: var(--oblu-sb-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .oblu-sb-close {
+    background: transparent;
+    border: 1px solid var(--oblu-sb-border);
+    color: var(--oblu-sb-text);
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .oblu-sb-close:hover {
+    border-color: var(--oblu-sb-accent);
+    color: var(--oblu-sb-accent);
+  }
+
+  .oblu-sb-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 12px 24px;
+  }
+  .oblu-sb-section {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--oblu-sb-muted);
+    padding: 12px 10px 6px;
+  }
+  .oblu-sb-link {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    margin-bottom: 4px;
+    border-radius: 10px;
+    text-decoration: none !important;
+    color: var(--oblu-sb-text) !important;
+    border: 1px solid transparent;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .oblu-sb-link:hover {
+    background: var(--oblu-sb-surface);
+    border-color: var(--oblu-sb-border);
+  }
+  .oblu-sb-link.active {
+    background: var(--oblu-sb-accent);
+    color: var(--oblu-sb-accent-text) !important;
+    border-color: var(--oblu-sb-accent);
+  }
+  .oblu-sb-link-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .oblu-sb-link-sub {
+    font-size: 11px;
+    opacity: 0.78;
+  }
+
+  .oblu-sb-footer {
+    padding: 12px 16px;
+    border-top: 1px solid var(--oblu-sb-border);
+    font-size: 12px;
+    color: var(--oblu-sb-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* ===== VISIBLE DATE & MONTH PICKERS (DARK + LIGHT MODE) ===== */
+  .filter-form input[type="date"],
+  .filter-form input[type="month"],
+  .filter-form select,
+  form input[type="date"],
+  form input[type="month"],
+  .oblu-date-input {
+    background-color: var(--oblu-input-bg) !important;
+    color: var(--oblu-input-text) !important;
+    border: 1px solid var(--oblu-input-border) !important;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    min-height: 40px;
+    color-scheme: dark;
+  }
+  body.light .filter-form input[type="date"],
+  body.light .filter-form input[type="month"],
+  body.light .filter-form select,
+  body.light form input[type="date"],
+  body.light form input[type="month"],
+  body.light .oblu-date-input,
+  body.light-mode .filter-form input[type="date"],
+  body.light-mode .filter-form input[type="month"],
+  body.light-mode .filter-form select,
+  body.light-mode form input[type="date"],
+  body.light-mode form input[type="month"],
+  html[data-bs-theme="light"] form input[type="date"],
+  html[data-bs-theme="light"] form input[type="month"],
+  html[data-bs-theme="light"] form select {
+    color-scheme: light;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="month"]::-webkit-calendar-picker-indicator {
+    filter: none !important;
+    opacity: 0.92;
+    cursor: pointer;
+    padding: 2px;
+    border-radius: 4px;
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator:hover,
+  input[type="month"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+    background: rgba(128, 128, 128, 0.18);
+  }
+
+  /* Date Field Wrapper + Quick Preset Pills */
+  .oblu-date-group {
+    display: inline-flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .oblu-date-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--oblu-sb-muted);
+  }
+  .oblu-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+    align-items: center;
+  }
+  .oblu-preset-btn {
+    background: var(--oblu-sb-surface) !important;
+    color: var(--oblu-sb-text) !important;
+    border: 1px solid var(--oblu-sb-border) !important;
+    padding: 5px 10px !important;
+    border-radius: 999px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .oblu-preset-btn:hover {
+    border-color: var(--oblu-sb-accent) !important;
+    color: var(--oblu-sb-accent) !important;
+  }
+
+  /* Mobile Responsiveness */
+  @media (max-width: 768px) {
+    .filter-form {
+      flex-direction: column;
+      align-items: stretch !important;
+    }
+    .oblu-date-group,
+    .filter-form select,
+    .filter-form input,
+    .filter-form button[type="submit"] {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .summary-grid {
+      grid-template-columns: 1fr !important;
+    }
+    .oblu-menu-btn .oblu-menu-label {
+      display: none;
+    }
+  }
+</style>
+
+<div id="obluSidebarBackdrop" class="oblu-sb-backdrop" onclick="closeObluSidebar()"></div>
+
+<aside id="obluSidebar" class="oblu-sidebar" aria-hidden="true">
+  <div class="oblu-sb-header">
+    <div>
+      <div class="oblu-sb-brand">OBLU INCENTIVES</div>
+      <span class="oblu-sb-role-pill">{{ role_display_name|default:"User" }}</span>
+    </div>
+    <button type="button" class="oblu-sb-close" onclick="closeObluSidebar()" aria-label="Close navigation">&times;</button>
+  </div>
+
+  <div class="oblu-sb-body">
+    <div class="oblu-sb-section">Dashboards</div>
+
+    {% if request.user.is_superuser or "incentive.view_self" in permissions or "incentive.view_team" in permissions or "incentive.view_all" in permissions %}
+      <a href="{% url 'incentive_calculator:asm_incentive_paid_only' %}"
+         class="oblu-sb-link {% if request.resolver_match.url_name == 'asm_incentive_paid_only' %}active{% endif %}">
+        <span class="oblu-sb-link-title">ASM Incentive Dashboard</span>
+        <span class="oblu-sb-link-sub">
+          {% if request.user.is_superuser or "incentive.view_all" in permissions %}
+            All salespersons' paid incentives
+          {% elif "incentive.view_team" in permissions %}
+            Your &amp; your team's ASM incentives
+          {% else %}
+            Your paid incentives &amp; arrears
+          {% endif %}
+        </span>
+      </a>
+    {% endif %}
+
+    {% if request.user.is_superuser or "incentive.view_team" in permissions or "incentive.view_all" in permissions %}
+      <a href="{% url 'incentive_calculator:rsm_team_dashboard' %}"
+         class="oblu-sb-link {% if request.resolver_match.url_name == 'rsm_team_dashboard' %}active{% endif %}">
+        <span class="oblu-sb-link-title">RSM Team Dashboard</span>
+        <span class="oblu-sb-link-sub">
+          {% if request.user.is_superuser or "incentive.view_all" in permissions %}
+            All RSMs &amp; team performance
+          {% else %}
+            Your RSM &amp; team breakdown
+          {% endif %}
+        </span>
+      </a>
+    {% endif %}
+
+    {% if request.user.is_superuser or "incentive.view_all" in permissions %}
+      <a href="{% url 'incentive_calculator:sales_head_dashboard' %}"
+         class="oblu-sb-link {% if request.resolver_match.url_name == 'sales_head_dashboard' %}active{% endif %}">
+        <span class="oblu-sb-link-title">Sales Head Dashboard</span>
+        <span class="oblu-sb-link-sub">Company-wide override &amp; targets</span>
+      </a>
+    {% endif %}
+
+    {% if request.user.is_superuser or "incentive.manage_payout" in permissions %}
+      <div class="oblu-sb-section">Admin Payout Control</div>
+
+      <a href="{% url 'incentive_calculator:admin_incentive_control' %}"
+         class="oblu-sb-link {% if request.resolver_match.url_name == 'admin_incentive_control' %}active{% endif %}">
+        <span class="oblu-sb-link-title">ASM Payout Control</span>
+        <span class="oblu-sb-link-sub">Mark ASM invoices paid / unpaid</span>
+      </a>
+
+      <a href="{% url 'incentive_calculator:admin_rsm_incentive_control' %}"
+         class="oblu-sb-link {% if request.resolver_match.url_name == 'admin_rsm_incentive_control' %}active{% endif %}">
+        <span class="oblu-sb-link-title">RSM Payout Control</span>
+        <span class="oblu-sb-link-sub">Mark RSM overrides paid / unpaid</span>
+      </a>
+
+      <a href="{% url 'incentive_calculator:admin_sh_incentive_control' %}"
+         class="oblu-sb-link {% if request.resolver_match.url_name == 'admin_sh_incentive_control' %}active{% endif %}">
+        <span class="oblu-sb-link-title">Sales Head Payout Control</span>
+        <span class="oblu-sb-link-sub">Mark SH overrides paid / unpaid</span>
+      </a>
+    {% endif %}
+
+    <div class="oblu-sb-section">Navigation</div>
+    <a href="{% url 'incentive_calculator:incentive_calculator_welcome' %}"
+       class="oblu-sb-link {% if request.resolver_match.url_name == 'incentive_calculator_welcome' %}active{% endif %}">
+      <span class="oblu-sb-link-title">Incentive Home</span>
+      <span class="oblu-sb-link-sub">Overview &amp; landing page</span>
+    </a>
+    <a href="/" class="oblu-sb-link">
+      <span class="oblu-sb-link-title">Main Portal</span>
+      <span class="oblu-sb-link-sub">Return to main app</span>
+    </a>
+  </div>
+
+  <div class="oblu-sb-footer">
+    <span>Signed in as <strong>{{ request.user.username }}</strong></span>
+  </div>
+</aside>
+
+<script>
+  function openObluSidebar() {
+    var sb = document.getElementById('obluSidebar');
+    var bd = document.getElementById('obluSidebarBackdrop');
+    if (sb) { sb.classList.add('open'); sb.setAttribute('aria-hidden', 'false'); }
+    if (bd) { bd.classList.add('open'); }
+  }
+  function closeObluSidebar() {
+    var sb = document.getElementById('obluSidebar');
+    var bd = document.getElementById('obluSidebarBackdrop');
+    if (sb) { sb.classList.remove('open'); sb.setAttribute('aria-hidden', 'true'); }
+    if (bd) { bd.classList.remove('open'); }
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeObluSidebar();
+  });
+
+  function applyDatePreset(preset, formEl) {
+    if (!formEl) return;
+    var startEl = formEl.querySelector('input[name="start_date"]');
+    var endEl = formEl.querySelector('input[name="end_date"]');
+    if (!startEl || !endEl) return;
+    var now = new Date();
+    var y = now.getFullYear();
+    var m = now.getMonth();
+    function fmt(d) {
+      var mm = String(d.getMonth() + 1).padStart(2, '0');
+      var dd = String(d.getDate()).padStart(2, '0');
+      return d.getFullYear() + '-' + mm + '-' + dd;
+    }
+    var s, e;
+    if (preset === 'this_month') {
+      s = new Date(y, m, 1);
+      e = new Date(y, m + 1, 0);
+    } else if (preset === 'last_month') {
+      s = new Date(y, m - 1, 1);
+      e = new Date(y, m, 0);
+    } else if (preset === 'this_quarter') {
+      var qStartMonth = Math.floor(m / 3) * 3;
+      s = new Date(y, qStartMonth, 1);
+      e = new Date(y, qStartMonth + 3, 0);
+    } else if (preset === 'this_fy') {
+      var fyStartYear = (m >= 3) ? y : (y - 1);
+      s = new Date(fyStartYear, 3, 1);
+      e = new Date(fyStartYear + 1, 2, 31);
+    }
+    if (s && e) {
+      startEl.value = fmt(s);
+      endEl.value = fmt(e);
+      formEl.submit();
+    }
+  }
+</script>

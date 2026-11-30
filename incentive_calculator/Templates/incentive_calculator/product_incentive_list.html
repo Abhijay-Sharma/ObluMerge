@@ -1,12 +1,26 @@
 
 {% block content %}
-<div class="container mt-4">
+{% include "incentive_calculator/_sidebar_nav.html" %}
+<style>
+  @media (max-width: 768px) {
+    .product-master-wrap { padding-left: 10px; padding-right: 10px; }
+    .product-master-wrap h3 { font-size: 1.15rem; }
+    .product-master-wrap th, .product-master-wrap td { font-size: 0.8rem; padding: 8px; white-space: nowrap; }
+  }
+</style>
+<div class="container mt-4 product-master-wrap">
 
-  <h3 class="mb-3">Product Incentive Master</h3>
+  <div style="display:flex; align-items:center; gap:12px; margin-bottom:15px;">
+    <button type="button" class="oblu-menu-btn" onclick="openObluSidebar()" aria-label="Open navigation menu">
+      <span class="oblu-menu-icon"><span></span><span></span><span></span></span>
+      <span class="oblu-menu-label">Menu</span>
+    </button>
+    <h3 class="mb-0">Product Incentive Master</h3>
+  </div>
 
-  <div class="table-responsive">
+  <div class="table-responsive" style="max-height: 75vh; overflow: auto; -webkit-overflow-scrolling: touch;">
     <table class="table table-bordered table-striped align-middle">
-      <thead class="table-dark">
+      <thead class="table-dark" style="position: sticky; top: 0; z-index: 10;">
         <tr>
           <th>#</th>
           <th>Product</th>

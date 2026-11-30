@@ -19,6 +19,7 @@
         --accent-red: #ff4d4d;
         --accent-yellow: #ffd54d;
         --table-hover: rgba(255, 255, 255, 0.03);
+        --table-header-bg: #1f1f1f;
     }
 
     body.light {
@@ -33,6 +34,7 @@
         --accent-red: #d32f2f;
         --accent-yellow: #f57c00;
         --table-hover: rgba(0, 0, 0, 0.02);
+        --table-header-bg: #f1f3f5;
     }
 
     body {
@@ -58,11 +60,13 @@
         padding: 10px 15px; border-radius: 8px; font-size: 14px;
     }
 
-    input[type="month"]::-webkit-calendar-picker-indicator {
+    input[type="month"]::-webkit-calendar-picker-indicator,
+    input[type="date"]::-webkit-calendar-picker-indicator {
         filter: invert(1);
         cursor: pointer;
     }
-    body.light input[type="month"]::-webkit-calendar-picker-indicator {
+    body.light input[type="month"]::-webkit-calendar-picker-indicator,
+    body.light input[type="date"]::-webkit-calendar-picker-indicator {
         filter: invert(0);
     }
 
@@ -71,7 +75,7 @@
     /* SUMMARY GRID */
     .summary-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
         gap: 15px; margin-bottom: 15px;
     }
     .summary-card { display: flex; flex-direction: column; justify-content: space-between; min-height: 160px; }
@@ -80,9 +84,20 @@
     .arrears-item { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; border-bottom: 1px solid var(--border-color); padding-bottom: 2px; }
 
     /* TABLES */
-    .table-responsive { width: 100%; overflow-x: auto; border-radius: 8px; }
+    .table-responsive { width: 100%; max-height: 70vh; overflow: auto; border-radius: 8px; -webkit-overflow-scrolling: touch; }
     table { width: 100%; border-collapse: collapse; min-width: 900px; }
-    th { background: rgba(128, 128, 128, 0.05); color: var(--text-muted); font-size: 11px; text-transform: uppercase; text-align: left; padding: 12px 15px; }
+    thead th {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: var(--table-header-bg);
+        color: var(--text-muted);
+        font-size: 11px;
+        text-transform: uppercase;
+        text-align: left;
+        padding: 12px 15px;
+        border-bottom: 2px solid var(--border-color);
+    }
     td { padding: 12px 15px; border-bottom: 1px solid var(--border-color); font-size: 13.5px; }
     tr:hover { background: var(--table-hover); }
 
@@ -99,23 +114,47 @@
     a { color: var(--accent-green); text-decoration: none; }
     .voucher-link { color: var(--text-main); text-decoration: underline; font-size: 12px; }
 
-    @media (max-width: 768px) { .summary-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 768px) {
+        body { padding: 10px; }
+        h2 { font-size: 20px; }
+        h3 { font-size: 16px; }
+        .card { padding: 12px; border-radius: 10px; }
+        .summary-grid { grid-template-columns: 1fr; gap: 12px; }
+        .summary-card { min-height: auto; }
+        .summary-card h2 { font-size: 22px; }
+        .filter-form { flex-direction: column; align-items: stretch; }
+        .filter-form > div { width: 100%; justify-content: space-between; }
+        .filter-form select, .filter-form input, .filter-form button {
+            width: 100%;
+            box-sizing: border-box;
+            font-size: 14px;
+            padding: 10px 12px;
+        }
+        .table-responsive { max-height: 60vh; }
+        thead th, td { padding: 9px 10px; font-size: 12px; }
+    }
 </style>
 </head>
 
 <body>
+{% include "incentive_calculator/_sidebar_nav.html" %}
 
 <div class="container">
-    <h2>ASM Incentive Dashboard</h2>
-
-    <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;">
+        <div style="display:flex; align-items:center; gap:12px;">
+            <button type="button" class="oblu-menu-btn" onclick="openObluSidebar()" aria-label="Open navigation menu">
+                <span class="oblu-menu-icon"><span></span><span></span><span></span></span>
+                <span class="oblu-menu-label">Menu</span>
+            </button>
+            <h2 style="margin:0;">ASM Incentive Dashboard</h2>
+        </div>
         <button onclick="toggleTheme()" id="themeBtn" style="padding:8px 16px; border-radius:20px; border:none; cursor:pointer; background:var(--accent-green); font-weight:bold; color: #000;">
             🌙 / ☀️ Toggle Theme
         </button>
     </div>
 
     <div class="card">
-        <form class="filter-form" method="get">
+        <form class="filter-form" method="get" id="asmFilterForm">
             <select name="salesperson" required>
                 <option value="">-- Select Salesperson --</option>
                 {% for sp in salespersons %}
@@ -124,83 +163,138 @@
                 </option>
                 {% endfor %}
             </select>
-            <input type="month" name="month_picker" value="{{ year }}-{{ month|stringformat:'02d' }}" required>
+            <div style="display: flex; align-items: center; gap: 6px;">
+                <label style="color: var(--text-muted); font-size: 11px; font-weight: bold; text-transform: uppercase;">From:</label>
+                <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" required>
+            </div>
+            <div style="display: flex; align-items: center; gap: 6px;">
+                <label style="color: var(--text-muted); font-size: 11px; font-weight: bold; text-transform: uppercase;">To:</label>
+                <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" required>
+            </div>
             <button type="submit">GENERATE REPORT</button>
         </form>
+        <div class="oblu-presets">
+            <span class="oblu-date-label">Quick Range:</span>
+            <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_month', document.getElementById('asmFilterForm'))">This Month</button>
+            <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('last_month', document.getElementById('asmFilterForm'))">Last Month</button>
+            <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_quarter', document.getElementById('asmFilterForm'))">This Quarter</button>
+            <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_fy', document.getElementById('asmFilterForm'))">Full FY</button>
+        </div>
     </div>
 
     {% if selected_salesperson %}
         <!-- PERFORMANCE SUMMARY GRID -->
         <div class="summary-grid">
 
-            <!-- CARD 1: ARREARS HISTORY -->
-            <div class="card summary-card" style="border-left: 4px solid var(--accent-red); background: rgba(255,77,77,0.02);">
+            <!-- CARD 1: READY TO RECEIVE (THIS PERIOD) -->
+            <div class="card summary-card" style="border-top: 3px solid var(--accent-green);">
                 <div>
-                    <span style="font-weight: bold; color: var(--accent-red); font-size: 0.85em; text-transform: uppercase;">Past Months Unpaid</span>
-                    <div style="margin-top: 10px; max-height: 85px; overflow-y: auto; padding-right: 5px;">
-                        {% for item in historical_arrears_list %}
-                        <div class="arrears-item">
-                            <span>{{ item.month }} Balance:</span>
-                            <b style="color: var(--accent-red);">₹{{ item.amount|floatformat:2 }}</b>
+                    <span style="color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;">Ready to Receive (This Period)</span>
+                    <div style="display: flex; align-items: baseline; gap: 8px; margin-top: 8px;">
+                        <h2 style="color: var(--accent-green); font-size: 30px; margin: 0;">₹{{ payable_incentive_net|floatformat:2 }}</h2>
+                        <span style="font-size: 11px; color: var(--accent-green); font-weight: 700;">NET</span>
+                    </div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                        Gross ₹{{ payable_incentive|floatformat:2 }} &middot; Tax <span style="color: var(--accent-red);">-₹{{ payable_tax_deducted|floatformat:2 }}</span>
+                    </div>
+                </div>
+                <div style="margin-top: 12px; border-top: 1px solid var(--border-color); padding-top: 10px; font-size: 12px;">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+                        <span style="color: var(--text-muted);">Paid by Admin (Net)</span>
+                        <b style="color: #38bdf8;">₹{{ disbursed_incentive_net|floatformat:2 }}</b>
+                    </div>
+                    <div style="display: flex; justify-content: space-between;">
+                        <span style="color: var(--text-muted);">Period Potential (Net)</span>
+                        <b>₹{{ current_month_potential_net|floatformat:2 }}</b>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CARD 2: TOTAL PAYABLE (INC. ARREARS) -->
+            <div class="card summary-card" style="border-top: 3px solid #38bdf8;">
+                <div>
+                    <span style="color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;">Total Payable (With Arrears)</span>
+                    <div style="display: flex; align-items: baseline; gap: 8px; margin-top: 8px;">
+                        <h2 style="color: var(--text-main); font-size: 30px; margin: 0;">₹{{ grand_total_incentive_net|floatformat:2 }}</h2>
+                        <span style="font-size: 11px; color: #38bdf8; font-weight: 700;">NET</span>
+                    </div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                        Gross Total: ₹{{ grand_total_incentive|floatformat:2 }}
+                    </div>
+                </div>
+                <div style="margin-top: 12px; border-top: 1px solid var(--border-color); padding-top: 10px; display: flex; justify-content: space-between; font-size: 12px;">
+                    <span style="color: var(--text-muted);">Period + Arrears</span>
+                    <span>₹{{ current_month_potential_net|floatformat:2 }} + <b style="color: var(--accent-red);">₹{{ total_arrears_net|floatformat:2 }}</b></span>
+                </div>
+            </div>
+
+            <!-- CARD 3: PAST MONTHS UNPAID (ARREARS) -->
+            <div class="card summary-card" style="border-top: 3px solid var(--accent-red);">
+                <div>
+                    <span style="color: var(--accent-red); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;">Past Months Unpaid (Arrears)</span>
+                    <div style="display: flex; align-items: baseline; gap: 8px; margin-top: 8px;">
+                        <h2 style="color: var(--accent-red); font-size: 30px; margin: 0;">₹{{ total_arrears_net|floatformat:2 }}</h2>
+                        <span style="font-size: 11px; color: var(--accent-red); font-weight: 700;">NET</span>
+                    </div>
+                    <div style="font-size: 12px; color: var(--text-muted); margin-top: 4px;">
+                        Gross Backlog: ₹{{ total_arrears_amount|floatformat:2 }}
+                    </div>
+                </div>
+                <div style="margin-top: 12px; border-top: 1px solid var(--border-color); padding-top: 8px;">
+                    {% if historical_arrears_list %}
+                    <details>
+                        <summary style="cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-main); list-style: none; display: flex; justify-content: space-between; align-items: center;">
+                            <span>Monthly Breakdown ({{ historical_arrears_list|length }})</span>
+                            <span style="color: var(--text-muted);">▾</span>
+                        </summary>
+                        <div style="margin-top: 8px; max-height: 140px; overflow-y: auto; padding-right: 4px;">
+                            {% for item in historical_arrears_list %}
+                            <div class="arrears-item">
+                                <span>{{ item.month }}</span>
+                                <span>
+                                    <b style="color: var(--accent-red);">₹{{ item.net_amount|floatformat:2 }}</b>
+                                    <span style="color: var(--text-muted); font-size: 11px;">(G: ₹{{ item.amount|floatformat:2 }})</span>
+                                </span>
+                            </div>
+                            {% endfor %}
                         </div>
-                        {% empty %}
-                        <div style="color: var(--text-muted); font-size: 12px; font-style: italic; padding-top: 10px;">No arrears from previous months.</div>
-                        {% endfor %}
-                    </div>
-                </div>
-                <div style="border-top: 1px solid var(--border-color); padding-top: 8px; display: flex; justify-content: space-between;">
-                    <span class="small" style="color: var(--text-muted);">Total Backlog:</span>
-                    <b style="color: var(--accent-red);">₹{{ total_arrears_amount|floatformat:2 }}</b>
+                    </details>
+                    {% else %}
+                    <div style="color: var(--text-muted); font-size: 12px;">No arrears from previous months.</div>
+                    {% endif %}
                 </div>
             </div>
 
-            <!-- CARD 2: DYNAMIC QTY & BREAKDOWN -->
-             <div class="card summary-card">
+            <!-- CARD 4: SALES & VOLUME -->
+            <div class="card summary-card" style="border-top: 3px solid var(--border-color);">
                 <div>
-                    <span style="color: var(--text-muted); font-size: 0.85em; text-transform: uppercase;">Dynamic Paid Quantity</span>
-                    <h2>{{ dynamic_group_qty|floatformat:2 }}</h2>
-                    <span style="color: var(--text-muted); font-size: 0.8em;">Rate Used: <b style="color: var(--accent-green);">₹{{ dynamic_rate_used|floatformat:2 }}</b></span>
+                    <span style="color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px;">Sales &amp; Sheet Volume</span>
+                    <h2 style="font-size: 26px; margin: 8px 0 4px;">₹{{ total_sales|floatformat:2 }}</h2>
+                    <div style="font-size: 12px; color: var(--text-muted);">
+                        {{ start_date|date:"d M Y" }} – {{ end_date|date:"d M Y" }}
+                    </div>
                 </div>
-                <div style="border-top: 1px solid var(--border-color); padding-top: 8px;">
-                    {% for cat_name, total_qty in category_summary.items %}
-                    <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                        <span>{{ cat_name }}:</span>
-                        <b style="color: #fff;">{{ total_qty|floatformat:0 }} Items</b>
+                <div style="margin-top: 12px; border-top: 1px solid var(--border-color); padding-top: 10px; font-size: 12px;">
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+                        <span style="color: var(--text-muted);">Dynamic Paid Qty</span>
+                        <b>{{ dynamic_group_qty|floatformat:0 }} <span style="color: var(--accent-green);">(@ ₹{{ dynamic_rate_used|floatformat:2 }})</span></b>
                     </div>
-                    {% endfor %}
-                </div>
-            </div>
-
-            <!-- CARD 3: TOTAL SALES -->
-            <div class="card summary-card" style="justify-content: center;">
-                <span style="color: var(--text-muted); font-size: 0.85em; text-transform: uppercase;">Total Sales of this Month (Tax Inc.)</span>
-                <h2>₹{{ total_sales|floatformat:2 }}</h2>
-            </div>
-
-            <!-- CARD 4: CURRENT MONTH INCENTIVE & TOTAL CALCULATION -->
-            <div class="card summary-card" style="border-bottom: 4px solid var(--accent-green);">
-                <div>
-                    <span style="color: var(--text-muted); font-size: 0.85em; font-weight: bold; text-transform: uppercase;">Current Month Incentive</span>
-                    <h2 style="color: var(--accent-green); font-size: 32px;">₹{{ current_month_potential|floatformat:2 }}</h2>
-                </div>
-
-                <div style="margin-top: 10px; border-top: 1px solid var(--border-color); padding-top: 8px;">
-                    <div style="display: flex; justify-content: space-between; font-size: 11px;">
-                        <span>Current Month Potential:</span>
-                        <b>₹{{ current_month_potential|floatformat:2 }}</b>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 4px;">
-                        <span>Arrears Added:</span>
-                        <b style="color: var(--accent-red);">+ ₹{{ total_arrears_amount|floatformat:2 }}</b>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 6px; border-top: 1px solid var(--border-color); padding-top: 4px;">
-                        <span style="font-weight: bold; color: var(--text-main);">Total Payable (Inc. Arrears):</span>
-                        <b style="color: var(--accent-green); font-size: 12px;">₹{{ grand_total_incentive|floatformat:2 }}</b>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 11px; margin-top: 6px; border-top: 1px dashed var(--border-color); padding-top: 4px;">
-                        <span style="color: var(--accent-green); font-weight: bold;">Ready to Receive of this Month:</span>
-                        <b class="product-green">₹{{ payable_incentive|floatformat:2 }}</b>
-                    </div>
+                    {% if category_summary %}
+                    <details>
+                        <summary style="cursor: pointer; font-size: 11.5px; color: var(--text-muted); list-style: none; display: flex; justify-content: space-between;">
+                            <span>Category Breakdown ({{ category_summary|length }})</span>
+                            <span>▾</span>
+                        </summary>
+                        <div style="margin-top: 6px;">
+                            {% for cat_name, total_qty in category_summary.items %}
+                            <div style="display: flex; justify-content: space-between; font-size: 11.5px; padding: 2px 0;">
+                                <span style="color: var(--text-muted);">{{ cat_name }}</span>
+                                <b>{{ total_qty|floatformat:0 }}</b>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </details>
+                    {% endif %}
                 </div>
             </div>
 
@@ -229,7 +323,7 @@
                             <td>
                                 {% if row.customer_id %}
                                     <a href="{% url 'customers:customerpaymentstatus' row.customer_id %}">{{ row.customer }}</a>
-                                    {% if user.is_superuser or can_manage_triggers %}
+                                    {% if user.is_superuser %}
                                     <div style="margin-top: 5px;">
                                         <button onclick="toggleIncentiveTrigger('{{ row.customer_id }}', {{ row.is_trigger_on|yesno:'true,false' }})"
                                                 class="btn-trigger {% if row.is_trigger_on %}trigger-on{% else %}trigger-off{% endif %}">
@@ -268,29 +362,61 @@
 
         <!-- BREAKDOWN TABLE -->
         <div class="card">
-            <h3>Payout Breakdown by Product</h3>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                <h3 style="margin: 0;">Payout Breakdown by Product</h3>
+                <span style="font-size: 12px; color: var(--text-muted);">Tax deducted per product bracket (5% / 18%)</span>
+            </div>
             <div class="table-responsive">
                 <table>
                     <thead>
                         <tr>
                             <th>Product Name</th>
-                            <th>Total Paid Qty</th>
-                            <th>Applied Rate</th>
-                            <th style="text-align: right;">Realized Payout</th>
+                            <th style="text-align: right;">Total Paid Qty</th>
+                            <th style="text-align: right;">Applied Rate</th>
+                            <th style="text-align: right;">Gross Payout</th>
+                            <th style="text-align: center;">Tax Rate</th>
+                            <th style="text-align: right;">Tax Deducted</th>
+                            <th style="text-align: right;">Net Payout (After Tax)</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for name, data in product_totals.items %}
                         <tr>
-                            <td>{{ name }}</td>
-                            <td>{{ data.paid_qty|floatformat:0 }}</td>
-                            <td class="product-green">₹{{ data.rate|floatformat:2 }}</td>
-                            <td style="text-align: right;">
-                                <div style="color: var(--accent-green); font-weight: bold;">₹{{ data.ready_payout|floatformat:2 }}</div>
+                            <td><b>{{ name }}</b></td>
+                            <td style="text-align: right;">{{ data.paid_qty|floatformat:0 }}</td>
+                            <td style="text-align: right;" class="product-green">₹{{ data.rate|floatformat:2 }}</td>
+                            <td style="text-align: right;">₹{{ data.ready_payout|floatformat:2 }}</td>
+                            <td style="text-align: center;">
+                                <span class="badge" style="background: rgba(128, 128, 128, 0.15); color: var(--text-main); font-weight: 600; font-size: 11px; padding: 3px 8px;">
+                                    {{ data.tax_rate|floatformat:0 }}%
+                                </span>
                             </td>
+                            <td style="text-align: right; color: var(--accent-red); font-weight: 500;">-₹{{ data.tax_deducted|floatformat:2 }}</td>
+                            <td style="text-align: right;">
+                                <div style="color: var(--accent-green); font-weight: bold; font-size: 14px;">₹{{ data.after_tax_payout|floatformat:2 }}</div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">No cleared product incentives found for this period.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
+                    {% if product_totals %}
+                    <tfoot>
+                        <tr style="background: rgba(128, 128, 128, 0.08); font-weight: bold; border-top: 2px solid var(--border-color);">
+                            <td style="font-size: 13px; text-transform: uppercase;">TOTAL</td>
+                            <td style="text-align: right; font-size: 13px;">{{ total_breakdown_paid_qty|floatformat:0 }}</td>
+                            <td style="text-align: right;">—</td>
+                            <td style="text-align: right; font-size: 13px;">₹{{ total_breakdown_gross|floatformat:2 }}</td>
+                            <td style="text-align: center;">—</td>
+                            <td style="text-align: right; color: var(--accent-red); font-size: 13px;">-₹{{ total_breakdown_tax|floatformat:2 }}</td>
+                            <td style="text-align: right;">
+                                <div style="color: var(--accent-green); font-weight: 800; font-size: 15px;">₹{{ total_breakdown_net|floatformat:2 }}</div>
+                            </td>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
                 </table>
             </div>
         </div>

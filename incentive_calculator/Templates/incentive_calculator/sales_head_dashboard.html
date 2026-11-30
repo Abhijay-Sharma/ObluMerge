@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-bs-theme="dark">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -35,7 +36,11 @@
             font-size: 0.85rem;
         }
 
-        .dashboard-container { max-width: 1200px; margin: 0 auto; padding: 15px; }
+        .dashboard-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 15px;
+        }
 
         /* Compact Header */
         .top-nav {
@@ -54,24 +59,40 @@
             border: 1px solid var(--border);
             border-radius: 12px;
             overflow: hidden;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
         }
 
-        .exec-stats { padding: 25px; }
-        .summary-label { color: var(--text-muted); text-transform: uppercase; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; }
-        .summary-main-val { font-size: 2.2rem; font-weight: 800; line-height: 1.2; margin: 5px 0; color: var(--text-main); }
+        .exec-stats {
+            padding: 25px;
+        }
+
+        .summary-label {
+            color: var(--text-muted);
+            text-transform: uppercase;
+            font-size: 0.65rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+        }
+
+        .summary-main-val {
+            font-size: 2.2rem;
+            font-weight: 800;
+            line-height: 1.2;
+            margin: 5px 0;
+            color: var(--text-main);
+        }
 
         .bucket-pill {
             padding: 8px 15px;
             border-radius: 8px;
-            background: rgba(128,128,128,0.05);
+            background: rgba(128, 128, 128, 0.05);
             border: 1px solid var(--border);
             display: inline-block;
             margin-right: 8px;
         }
 
         .category-panel {
-            background: rgba(128,128,128,0.03);
+            background: rgba(128, 128, 128, 0.03);
             padding: 20px;
             height: 100%;
             border-left: 1px solid var(--border);
@@ -87,7 +108,10 @@
         }
 
         /* Salesperson Block - Tightened */
-        .sp-block { margin-top: 40px; }
+        .sp-block {
+            margin-top: 40px;
+        }
+
         .sp-header-row {
             display: flex;
             justify-content: space-between;
@@ -97,37 +121,125 @@
             border-bottom: 1px solid var(--border);
         }
 
-        .sp-name { font-size: 1.3rem; font-weight: 700; margin: 0; color: var(--text-main); }
+        .sp-name {
+            font-size: 1.3rem;
+            font-weight: 700;
+            margin: 0;
+            color: var(--text-main);
+        }
+
         .badge-outline {
             border: 1px solid var(--border);
             padding: 3px 10px;
             border-radius: 6px;
             font-size: 0.7rem;
             color: var(--text-muted);
-            background: rgba(128,128,128,0.05);
+            background: rgba(128, 128, 128, 0.05);
         }
 
         /* Compact Table */
-        .custom-table { width: 100%; border-collapse: separate; border-spacing: 0 4px; }
+        .table-responsive {
+            max-height: 70vh;
+            overflow: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .custom-table {
+            width: 100%;
+            min-width: 650px;
+            border-collapse: separate;
+            border-spacing: 0 4px;
+        }
+
         .custom-table thead th {
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            background: var(--bg);
             color: var(--text-muted);
             font-size: 0.65rem;
             text-transform: uppercase;
             padding: 8px 12px;
             font-weight: 700;
+            white-space: nowrap;
         }
+
+        .sp-header-row {
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        @media (max-width: 768px) {
+            .dashboard-container {
+                padding: 10px;
+            }
+            .exec-stats {
+                padding: 15px;
+            }
+            .summary-main-val {
+                font-size: 1.65rem;
+            }
+            .exec-stats .mt-3 {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+            }
+            .bucket-pill {
+                flex: 1 1 110px;
+                margin-right: 0;
+                padding: 8px 10px;
+            }
+            .category-panel {
+                border-left: none;
+                border-top: 1px solid var(--border);
+                padding: 15px;
+            }
+            .sp-block {
+                margin-top: 24px;
+            }
+            .sp-header-row > div.text-end {
+                text-align: left !important;
+                width: 100%;
+                border-top: 1px dashed var(--border);
+                padding-top: 8px;
+            }
+            .sp-header-row > div.text-end .d-flex {
+                justify-content: flex-start !important;
+                flex-wrap: wrap;
+            }
+            .sp-name {
+                font-size: 1.1rem;
+            }
+            .table-responsive {
+                max-height: 60vh;
+            }
+            .custom-table td {
+                padding: 8px 10px;
+                font-size: 0.78rem;
+            }
+        }
+
         .custom-table tbody tr {
             background: var(--card-bg);
             transition: background 0.2s;
         }
+
         .custom-table td {
             padding: 10px 12px;
             border-top: 1px solid var(--border);
             border-bottom: 1px solid var(--border);
             vertical-align: middle;
         }
-        .custom-table td:first-child { border-left: 1px solid var(--border); border-radius: 8px 0 0 8px; }
-        .custom-table td:last-child { border-right: 1px solid var(--border); border-radius: 0 8px 8px 0; }
+
+        .custom-table td:first-child {
+            border-left: 1px solid var(--border);
+            border-radius: 8px 0 0 8px;
+        }
+
+        .custom-table td:last-child {
+            border-right: 1px solid var(--border);
+            border-radius: 0 8px 8px 0;
+        }
 
         .btn-neon {
             background: var(--neon-green);
@@ -138,19 +250,30 @@
             border-radius: 6px;
             font-size: 0.8rem;
         }
-        [data-bs-theme="light"] .btn-neon { color: #fff; }
+
+        [data-bs-theme="light"] .btn-neon {
+            color: #fff;
+        }
 
         .tr-tag {
             font-size: 0.6rem;
             padding: 2px 6px;
-            background: rgba(128,128,128,0.1);
+            background: rgba(128, 128, 128, 0.1);
             border-radius: 4px;
             color: var(--text-muted);
         }
 
-        .text-green { color: var(--neon-green) !important; }
-        .text-yellow { color: var(--neon-yellow) !important; }
-        .text-red { color: var(--neon-red) !important; }
+        .text-green {
+            color: var(--neon-green) !important;
+        }
+
+        .text-yellow {
+            color: var(--neon-yellow) !important;
+        }
+
+        .text-red {
+            color: var(--neon-red) !important;
+        }
 
         /* Input Fix for Light Theme */
         [data-bs-theme="light"] .form-control {
@@ -160,15 +283,24 @@
         }
     </style>
 </head>
+
 <body>
+{% include "incentive_calculator/_sidebar_nav.html" %}
 
     <nav class="top-nav no-print">
         <div class="dashboard-container d-flex justify-content-between align-items-center">
-            <div class="d-flex align-items-center">
-                <div style="width: 6px; height: 20px; background: var(--neon-green); margin-right: 10px; border-radius: 2px;"></div>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="oblu-menu-btn" onclick="openObluSidebar()" aria-label="Open navigation menu">
+                    <span class="oblu-menu-icon"><span></span><span></span><span></span></span>
+                    <span class="oblu-menu-label">Menu</span>
+                </button>
+                <div
+                    style="width: 6px; height: 20px; background: var(--neon-green); margin-right: 4px; border-radius: 2px;">
+                </div>
                 <h6 class="fw-bold m-0" style="letter-spacing: -0.5px; color: var(--text-main);">SALES HEAD COMMAND</h6>
             </div>
-            <button class="btn btn-sm py-1 px-3 border shadow-sm" id="themeToggle" style="font-size: 0.7rem; font-weight: bold; background: var(--card-bg); color: var(--text-main);">THEME</button>
+            <button class="btn btn-sm py-1 px-3 border shadow-sm" id="themeToggle"
+                style="font-size: 0.7rem; font-weight: bold; background: var(--card-bg); color: var(--text-main);">THEME</button>
         </div>
     </nav>
 
@@ -176,14 +308,28 @@
 
         <!-- Filter Section -->
         <div class="no-print mb-4">
-            <form method="GET" class="row g-2 align-items-center">
+            <form method="GET" class="row g-2 align-items-end" id="shFilterForm">
                 <div class="col-md-3 col-6">
-                    <input type="month" name="month_picker" class="form-control form-control-sm shadow-sm" value="{{ month_picker }}">
+                    <label class="form-label small fw-bold text-muted mb-1">FROM</label>
+                    <input type="date" name="start_date" class="form-control form-control-sm shadow-sm"
+                        value="{{ start_date|date:'Y-m-d' }}" required>
                 </div>
-                <div class="col-md-2 col-6">
+                <div class="col-md-3 col-6">
+                    <label class="form-label small fw-bold text-muted mb-1">TO</label>
+                    <input type="date" name="end_date" class="form-control form-control-sm shadow-sm"
+                        value="{{ end_date|date:'Y-m-d' }}" required>
+                </div>
+                <div class="col-md-2 col-12">
                     <button type="submit" class="btn btn-neon w-100 shadow-sm">Calculate</button>
                 </div>
             </form>
+            <div class="oblu-presets">
+                <span class="oblu-date-label">Quick Range:</span>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_month', document.getElementById('shFilterForm'))">This Month</button>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('last_month', document.getElementById('shFilterForm'))">Last Month</button>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_quarter', document.getElementById('shFilterForm'))">This Quarter</button>
+                <button type="button" class="oblu-preset-btn" onclick="applyDatePreset('this_fy', document.getElementById('shFilterForm'))">Full FY</button>
+            </div>
         </div>
 
         <!-- Grand Summary Dashboard -->
@@ -192,21 +338,68 @@
                 <div class="col-md-7">
                     <div class="exec-stats">
                         <span class="summary-label">Executive Summary for {{ sh_name }}</span>
-                        <div class="summary-main-val">₹{{ totals.potential|floatformat:2 }}</div>
+                        <div class="d-flex align-items-baseline gap-2">
+                            <div class="summary-main-val">₹{{ totals.potential_net|floatformat:2 }}</div>
+                            <span class="small fw-bold text-green">(Net After Tax)</span>
+                        </div>
+                        <div class="small text-muted mb-1">
+                            Gross Potential: ₹{{ totals.potential|floatformat:2 }} <span class="text-red">(-₹{{ totals.potential_tax|floatformat:2 }} Tax)</span>
+                        </div>
 
-                        <div class="mt-3">
-                            <div class="bucket-pill">
-                                <small class="summary-label d-block mb-1">Payable</small>
-                                <span class="fw-bold text-green">₹{{ totals.payable|floatformat:2 }}</span>
+                        <div class="mt-3" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px;">
+                            <div class="bucket-pill" style="margin:0; border-color: rgba(56, 189, 248, 0.4);">
+                                <small class="summary-label d-block mb-1" style="color: #38bdf8;">Paid by Admin (Net)</small>
+                                <span class="fw-bold d-block fs-6" style="color: #38bdf8;">₹{{ totals.disbursed_net|floatformat:2 }}</span>
+                                <small class="text-muted">Gross ₹{{ totals.disbursed|floatformat:2 }}</small>
                             </div>
-                            <div class="bucket-pill">
-                                <small class="summary-label d-block mb-1">Pending</small>
-                                <span class="fw-bold text-yellow">₹{{ totals.pending|floatformat:2 }}</span>
+                            <div class="bucket-pill" style="margin:0;">
+                                <small class="summary-label d-block mb-1">Ready to Receive (Net)</small>
+                                <span class="fw-bold text-green d-block fs-6">₹{{ totals.payable_net|floatformat:2 }}</span>
+                                <small class="text-muted">Gross ₹{{ totals.payable|floatformat:2 }}</small>
                             </div>
-                            <div class="bucket-pill">
-                                <small class="summary-label d-block mb-1">Blocked</small>
-                                <span class="fw-bold text-red">₹{{ totals.blocked|floatformat:2 }}</span>
+                            <div class="bucket-pill" style="margin:0;">
+                                <small class="summary-label d-block mb-1">Pending (Net)</small>
+                                <span class="fw-bold text-yellow d-block fs-6">₹{{ totals.pending_net|floatformat:2 }}</span>
+                                <small class="text-muted">Gross ₹{{ totals.pending|floatformat:2 }}</small>
                             </div>
+                            <div class="bucket-pill" style="margin:0;">
+                                <small class="summary-label d-block mb-1">Blocked (Net)</small>
+                                <span class="fw-bold text-red d-block fs-6">₹{{ totals.blocked_net|floatformat:2 }}</span>
+                                <small class="text-muted">Gross ₹{{ totals.blocked|floatformat:2 }}</small>
+                            </div>
+                            <div class="bucket-pill" style="margin:0; border-color: rgba(255, 77, 77, 0.4);">
+                                <small class="summary-label d-block mb-1 text-red">Arrears (Net)</small>
+                                <span class="fw-bold text-red d-block fs-6">₹{{ total_arrears_net|floatformat:2 }}</span>
+                                <small class="text-muted">Gross ₹{{ total_arrears_amount|floatformat:2 }}</small>
+                            </div>
+                        </div>
+
+                        <div class="mt-3 pt-2" style="border-top: 1px dashed var(--border);">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 small">
+                                <span class="summary-label">Total Inc. Arrears (Net)</span>
+                                <span>
+                                    <b class="text-green fs-6">₹{{ totals.potential_with_arrears_net|floatformat:2 }}</b>
+                                    <small class="text-muted ms-1">(Gross ₹{{ totals.potential_with_arrears|floatformat:2 }})</small>
+                                </span>
+                            </div>
+                            {% if arrears_list %}
+                            <details class="mt-2">
+                                <summary style="cursor: pointer; font-size: 0.78rem; font-weight: 600; color: var(--text-main);">
+                                    View {{ arrears_list|length }} unpaid past months ▾
+                                </summary>
+                                <div class="mt-2" style="max-height: 150px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;">
+                                    {% for item in arrears_list %}
+                                    <div class="d-flex justify-content-between" style="font-size: 0.75rem; padding: 3px 0; border-bottom: 1px solid var(--border);">
+                                        <span class="text-muted">{{ item.month }}</span>
+                                        <span>
+                                            <b class="text-red">₹{{ item.net_amount|floatformat:2 }}</b>
+                                            <small class="text-muted">(Gross ₹{{ item.amount|floatformat:2 }})</small>
+                                        </span>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </details>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -235,20 +428,24 @@
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="fw-bold {% if sp.rev >= sp.target %}text-green{% else %}text-red{% endif %}">
-                            ₹{{ sp.rev|floatformat:0 }} <span class="text-muted fw-normal" style="font-size: 0.65rem;">/ Target ₹{{ sp.target|floatformat:0 }}</span>
+                            ₹{{ sp.rev|floatformat:0 }} <span class="text-muted fw-normal" style="font-size: 0.65rem;">/
+                                Target ₹{{ sp.target|floatformat:0 }}</span>
                         </span>
                         {% for c, count in sp.cats.items %}<span class="badge-outline" style="font-size: 0.6rem;">{{ c }}: {{ count }}</span>{% endfor %}
                     </div>
                 </div>
                 <div class="text-end">
                     <div class="mb-1">
-                        <span class="summary-label" style="font-size: 0.55rem;">Combined Override</span>
-                        <h5 class="text-green fw-bold mb-0">₹{{ sp.paid|add:sp.pending|floatformat:2 }}</h5>
+                        <span class="summary-label" style="font-size: 0.55rem;">Combined Override (Net / Gross)</span>
+                        <h5 class="text-green fw-bold mb-0">
+                            ₹{{ sp.combined_net|floatformat:2 }}
+                            <small class="text-muted fw-normal" style="font-size: 0.7rem;">(Gross: ₹{{ sp.combined_gross|floatformat:2 }})</small>
+                        </h5>
                     </div>
                     <div class="d-flex justify-content-end gap-2" style="font-size: 0.7rem; font-weight: 600;">
-                        <span class="text-green">Paid: ₹{{ sp.paid|floatformat:2 }}</span>
-                        <span class="text-yellow">Pending: ₹{{ sp.pending|floatformat:2 }}</span>
-                        <span class="text-muted">ASM: ₹{{ sp.asm_earned|floatformat:2 }}</span>
+                        <span class="text-green">Paid: ₹{{ sp.paid_net|floatformat:2 }} <small class="text-muted">(G: ₹{{ sp.paid|floatformat:2 }})</small></span>
+                        <span class="text-yellow">Pending: ₹{{ sp.pending_net|floatformat:2 }} <small class="text-muted">(G: ₹{{ sp.pending|floatformat:2 }})</small></span>
+                        <span class="text-muted">ASM: ₹{{ sp.asm_earned_net|floatformat:2 }} (G: ₹{{ sp.asm_earned|floatformat:2 }})</span>
                     </div>
                 </div>
             </div>
@@ -257,10 +454,12 @@
                 <table class="custom-table">
                     <thead>
                         <tr>
-                            <th>Product & Customer</th>
+                            <th>Invoice &amp; Product</th>
                             <th class="text-center">Qty</th>
-                            <th class="text-end">Field</th>
-                            <th class="text-end">Override</th>
+                            <th class="text-center">Tax %</th>
+                            <th class="text-end">Field (Gross / Net)</th>
+                            <th class="text-end">Override (Gross)</th>
+                            <th class="text-end">Net Override (After Tax)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -268,20 +467,44 @@
                         <tr>
                             <td>
                                 <div class="d-flex align-items-center">
-                                    <div class="me-3 text-center" style="line-height: 1;">
-                                        <small class="summary-label d-block" style="font-size: 0.5rem;">{{ i.date|date:"M" }}</small>
+                                    <div class="me-3 text-center" style="line-height: 1; min-width: 34px;">
+                                        <small class="summary-label d-block" style="font-size: 0.55rem;">{{ i.date|date:"M" }}</small>
                                         <span class="fw-bold" style="font-size: 0.9rem; color: var(--text-main);">{{ i.date|date:"d" }}</span>
                                     </div>
                                     <div>
-                                        <div class="small fw-bold opacity-50">{{ i.customer }} <span class="tr-tag ms-1">{% if i.trigger %}Active{% else %}Suspended{% endif %}</span></div>
-                                        <div class="text-green fw-bold" style="font-size: 0.8rem;">{{ i.product }}</div>
+                                        <div class="small fw-bold" style="color: var(--text-muted);">
+                                            {{ i.customer }}
+                                            {% if i.voucher_no %}<span class="tr-tag ms-1">#{{ i.voucher_no }}</span>{% endif %}
+                                            {% if i.status == 'admin_paid' %}
+                                                <span class="badge bg-info bg-opacity-25 text-info ms-1" style="font-size: 0.62rem;">✓ Paid by Admin</span>
+                                            {% elif i.status == 'payable' %}
+                                                <span class="badge bg-success bg-opacity-25 text-success ms-1" style="font-size: 0.62rem;">Payable</span>
+                                            {% elif i.status == 'pending' %}
+                                                <span class="badge bg-warning bg-opacity-25 text-warning ms-1" style="font-size: 0.62rem;">Pending</span>
+                                            {% else %}
+                                                <span class="badge bg-danger bg-opacity-25 text-danger ms-1" style="font-size: 0.62rem;">Blocked</span>
+                                            {% endif %}
+                                        </div>
+                                        <div class="text-green fw-bold" style="font-size: 0.82rem;">{{ i.product }}</div>
                                     </div>
                                 </div>
                             </td>
                             <td class="text-center fw-bold">{{ i.qty|floatformat:0 }}</td>
-                            <td class="text-end small text-muted">₹{{ i.asm|floatformat:0 }}</td>
-                            <td class="text-end fw-bold {% if i.status == 'payable' %}text-green{% elif i.status == 'pending' %}text-yellow{% else %}text-red{% endif %}">
+                            <td class="text-center"><span class="tr-tag">{{ i.tax_rate|floatformat:0 }}%</span></td>
+                            <td class="text-end small text-muted">
+                                ₹{{ i.asm|floatformat:0 }}
+                                <div style="font-size: 0.65rem;">Net: ₹{{ i.asm_net|floatformat:0 }}</div>
+                            </td>
+                            <td class="text-end small text-muted">
                                 ₹{{ i.head|floatformat:2 }}
+                                {% if i.head_tax > 0 %}<div class="text-red" style="font-size: 0.65rem;">-₹{{ i.head_tax|floatformat:2 }}</div>{% endif %}
+                            </td>
+                            <td
+                                class="text-end fw-bold {% if i.status == 'payable' %}text-green{% elif i.status == 'pending' %}text-yellow{% else %}text-red{% endif %}">
+                                ₹{{ i.head_net|floatformat:2 }}
+                                {% if i.zero_reason %}
+                                <div class="text-muted fw-normal" style="font-size: 0.68rem;">{{ i.zero_reason }}</div>
+                                {% endif %}
                             </td>
                         </tr>
                         {% endfor %}
@@ -300,4 +523,5 @@
         });
     </script>
 </body>
+
 </html>
