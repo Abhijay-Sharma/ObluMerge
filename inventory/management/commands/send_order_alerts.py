@@ -28,9 +28,11 @@ class Command(BaseCommand):
 
     # ── Target Recipients ───────────────────────────────────────────────────────
     DEFAULT_TO_EMAILS = [
-
+        "operations@obluhc.com",
+        "accounts@obluhc.com",
     ]
     DEFAULT_CC_EMAILS = [
+        "nitin.a@obluhc.com",
         "abhijay.obluhc@gmail.com",
         "swasti.obluhc@gmail.com",
     ]
@@ -256,10 +258,10 @@ class Command(BaseCommand):
             self.stdout.write(self.style.NOTICE("\n[DRY RUN] Email will not be sent. Listing items below:"))
             for item in urgent_items:
                 self.stdout.write(
-                    f"  🔴 [URGENT] {item['name']} | Stock: {item['current_stock']} | Rec Order: {item['order_final']} | Runway: {item['runway_months']}")
+                    f"  🔴 [URGENT] {item['name']} | Stock: {item['current_stock']} | Recommended Order: {item['order_final']} | Runway: {item['runway_months']}")
             for item in warn_items:
                 self.stdout.write(
-                    f"  🟡 [SOON]   {item['name']} | Stock: {item['current_stock']} | Rec Order: {item['order_final']} | Runway: {item['runway_months']}")
+                    f"  🟡 [SOON]   {item['name']} | Stock: {item['current_stock']} | Recommended Order: {item['order_final']} | Runway: {item['runway_months']}")
             return
 
         # ── 5. Compose and Send Email ──────────────────────────────────────────
@@ -294,7 +296,7 @@ class Command(BaseCommand):
             for u in urgent_items:
                 text_lines.append(
                     f"• {u['name']} ({u['category']}) | Stock: {u['current_stock']} | In Transit: {u['in_transit']} | "
-                    f"Rec Order: {u['order_final']} {u['unit']} | Runway: {u['runway_months']} (Lead Time: {u['delivery_days']}d)"
+                    f"Recommended Order: {u['order_final']} {u['unit']} | Runway: {u['runway_months']} (Lead Time: {u['delivery_days']}d)"
                 )
             text_lines.append("")
 
@@ -303,7 +305,7 @@ class Command(BaseCommand):
             for w in warn_items:
                 text_lines.append(
                     f"• {w['name']} ({w['category']}) | Stock: {w['current_stock']} | In Transit: {w['in_transit']} | "
-                    f"Rec Order: {w['order_final']} {w['unit']} | Runway: {w['runway_months']} (Lead Time: {w['delivery_days']}d)"
+                    f"Recommended Order: {w['order_final']} {w['unit']} | Runway: {w['runway_months']} (Lead Time: {w['delivery_days']}d)"
                 )
             text_lines.append("")
 
@@ -335,38 +337,55 @@ class Command(BaseCommand):
             logger.error(f"PO Alert Management Command Email Error: {e}", exc_info=True)
 
     def generate_html_email(self, urgent_items, warn_items, date_str, total_scanned):
-        """Builds a responsive, styled HTML email table."""
+        """Builds a responsive, mobile-friendly HTML email."""
 
         def render_rows(items, badge_color, badge_text):
             if not items:
                 return """
-                <tr>
-                    <td colspan="6" style="padding: 12px; text-align: center; color: #64748b; font-size: 13px;">
+                <tr class="po-empty-row">
+                    <td colspan="6" style="padding: 14px; text-align: center; color: #64748b; font-size: 13px;">
                         No items in this category.
                     </td>
                 </tr>
                 """
             rows_html = ""
             for item in items:
-                moq_html = f"<div style='font-size:11px; color:#d97706;'>MOQ: {item['moq_note']}</div>" if item.get(
-                    "moq_note") else ""
-                transit_html = f"<span style='color:#0284c7; font-weight:600;'>{item['in_transit']}</span>" if item[
-                                                                                                                   'in_transit'] > 0 else "<span style='color:#94a3b8;'>0</span>"
+                moq_html = (
+                    f"<div style='font-size:11px; color:#d97706; margin-top:2px;'>MOQ: {item['moq_note']}</div>"
+                    if item.get("moq_note")
+                    else ""
+                )
+                transit_html = (
+                    f"<span style='color:#0284c7; font-weight:600;'>{item['in_transit']}</span>"
+                    if item["in_transit"] > 0
+                    else "<span style='color:#94a3b8;'>0</span>"
+                )
 
                 rows_html += f"""
-                <tr style="border-bottom: 1px solid #e2e8f0; font-size: 13px;">
-                    <td style="padding: 10px 12px; font-weight: 600; color: #1e293b;">
-                        {item['name']}
-                        <div style="font-size: 11px; font-weight: 400; color: #64748b;">{item['category']}</div>
+                <tr class="po-row" style="border-bottom: 1px solid #e2e8f0; font-size: 13px;">
+                    <td class="po-cell-name" style="padding: 10px 12px; font-weight: 600; color: #1e293b;">
+                        <div style="font-size: 13.5px; line-height: 1.35;">{item['name']}</div>
+                        <div style="font-size: 11px; font-weight: 400; color: #64748b; margin-top: 2px;">{item['category']}</div>
                     </td>
-                    <td style="padding: 10px 12px; text-align: right; color: #334155;">{item['current_stock']} {item['unit']}</td>
-                    <td style="padding: 10px 12px; text-align: right;">{transit_html}</td>
-                    <td style="padding: 10px 12px; text-align: right; font-weight: 700; color: #0f172a;">
-                        <span style="background: #f1f5f9; padding: 3px 8px; border-radius: 4px;">{item['order_final']} {item['unit']}</span>
+                    <td class="po-cell-metric" style="padding: 10px 12px; text-align: right; color: #334155; white-space: nowrap;">
+                        <span class="mobile-only-label" style="display: none;">Stock</span>
+                        <span>{item['current_stock']} {item['unit']}</span>
+                    </td>
+                    <td class="po-cell-metric" style="padding: 10px 12px; text-align: right; white-space: nowrap;">
+                        <span class="mobile-only-label" style="display: none;">In Transit</span>
+                        <span>{transit_html}</span>
+                    </td>
+                    <td class="po-cell-metric" style="padding: 10px 12px; text-align: right; font-weight: 700; color: #0f172a;">
+                        <span class="mobile-only-label" style="display: none;">Rec. Order</span>
+                        <span style="display: inline-block; background: #f1f5f9; padding: 3px 8px; border-radius: 4px; white-space: nowrap;">{item['order_final']} {item['unit']}</span>
                         {moq_html}
                     </td>
-                    <td style="padding: 10px 12px; text-align: center; color: #475569; font-weight: 600;">{item['runway_months']}</td>
-                    <td style="padding: 10px 12px; text-align: center;">
+                    <td class="po-cell-metric" style="padding: 10px 12px; text-align: center; color: #475569; font-weight: 600; white-space: nowrap;">
+                        <span class="mobile-only-label" style="display: none;">Runway</span>
+                        <span>{item['runway_months']}</span>
+                    </td>
+                    <td class="po-cell-metric" style="padding: 10px 12px; text-align: center; white-space: nowrap;">
+                        <span class="mobile-only-label" style="display: none;">Status</span>
                         <span style="display: inline-block; padding: 2px 8px; border-radius: 9999px; font-size: 11px; font-weight: 700; background: {badge_color}; color: #ffffff;">
                             {badge_text}
                         </span>
@@ -385,12 +404,119 @@ class Command(BaseCommand):
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <title>PO Action Required</title>
+          <style>
+            .mobile-only-label {{
+              display: none;
+            }}
+            @media only screen and (max-width: 600px) {{
+              .email-body {{
+                padding: 8px !important;
+              }}
+              .email-container {{
+                border-radius: 8px !important;
+              }}
+              .email-header {{
+                padding: 16px !important;
+              }}
+              .email-header h2 {{
+                font-size: 17px !important;
+              }}
+              .summary-wrap {{
+                padding: 12px 10px !important;
+              }}
+              .summary-cell {{
+                padding: 3px !important;
+              }}
+              .summary-card {{
+                padding: 8px 4px !important;
+              }}
+              .summary-label {{
+                font-size: 9px !important;
+              }}
+              .summary-value {{
+                font-size: 18px !important;
+              }}
+              .main-content {{
+                padding: 14px 10px !important;
+              }}
+              .table-shell {{
+                border: none !important;
+                background: transparent !important;
+                overflow: visible !important;
+              }}
+              .po-table,
+              .po-table tbody {{
+                display: block !important;
+                width: 100% !important;
+              }}
+              .po-table thead {{
+                display: none !important;
+              }}
+              .po-table tr.po-row {{
+                display: block !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+                background: #ffffff !important;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 8px !important;
+                padding: 10px 12px !important;
+                margin-bottom: 10px !important;
+              }}
+              .po-table tr.po-empty-row,
+              .po-table tr.po-empty-row td {{
+                display: block !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 8px !important;
+                background: #ffffff !important;
+              }}
+              .po-table td.po-cell-name {{
+                display: block !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+                padding: 0 0 8px 0 !important;
+                margin-bottom: 6px !important;
+                border-bottom: 1px solid #f1f5f9 !important;
+                text-align: left !important;
+              }}
+              .po-table td.po-cell-metric {{
+                display: block !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+                padding: 4px 0 !important;
+                text-align: right !important;
+                overflow: hidden !important;
+                white-space: normal !important;
+                border: none !important;
+              }}
+              .mobile-only-label {{
+                display: inline-block !important;
+                float: left !important;
+                font-size: 12px !important;
+                font-weight: 600 !important;
+                color: #64748b !important;
+                padding-right: 8px !important;
+              }}
+              .cta-btn {{
+                display: block !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+                padding: 12px 16px !important;
+              }}
+              .email-footer {{
+                padding: 12px 14px !important;
+                font-size: 10px !important;
+                word-break: break-word !important;
+              }}
+            }}
+          </style>
         </head>
-        <body style="margin: 0; padding: 20px; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
-          <div style="max-width: 820px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+        <body class="email-body" style="margin: 0; padding: 20px; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
+          <div class="email-container" style="max-width: 820px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
 
             <!-- Header -->
-            <div style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #ffffff; padding: 24px; border-bottom: 3px solid #3b82f6;">
+            <div class="email-header" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #ffffff; padding: 24px; border-bottom: 3px solid #3b82f6;">
               <h2 style="margin: 0 0 6px 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em;">
                 📦 Purchase Order Reorder Notification
               </h2>
@@ -400,25 +526,25 @@ class Command(BaseCommand):
             </div>
 
             <!-- Summary Cards -->
-            <div style="padding: 18px 24px; background: #f1f5f9; border-bottom: 1px solid #e2e8f0;">
+            <div class="summary-wrap" style="padding: 18px 24px; background: #f1f5f9; border-bottom: 1px solid #e2e8f0;">
               <table style="width: 100%; border-collapse: collapse;">
                 <tr>
-                  <td style="padding: 6px; width: 33%;">
-                    <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; text-align: center;">
-                      <div style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Monitored Items</div>
-                      <div style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 2px;">{total_scanned}</div>
+                  <td class="summary-cell" style="padding: 6px; width: 33%;">
+                    <div class="summary-card" style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; text-align: center;">
+                      <div class="summary-label" style="font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700;">Monitored Items</div>
+                      <div class="summary-value" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 2px;">{total_scanned}</div>
                     </div>
                   </td>
-                  <td style="padding: 6px; width: 33%;">
-                    <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 12px; text-align: center;">
-                      <div style="font-size: 11px; text-transform: uppercase; color: #dc2626; font-weight: 700;">🔴 Order Now</div>
-                      <div style="font-size: 22px; font-weight: 800; color: #dc2626; margin-top: 2px;">{len(urgent_items)}</div>
+                  <td class="summary-cell" style="padding: 6px; width: 33%;">
+                    <div class="summary-card" style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 12px; text-align: center;">
+                      <div class="summary-label" style="font-size: 11px; text-transform: uppercase; color: #dc2626; font-weight: 700;">🔴 Order Now</div>
+                      <div class="summary-value" style="font-size: 22px; font-weight: 800; color: #dc2626; margin-top: 2px;">{len(urgent_items)}</div>
                     </div>
                   </td>
-                  <td style="padding: 6px; width: 33%;">
-                    <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 12px; text-align: center;">
-                      <div style="font-size: 11px; text-transform: uppercase; color: #d97706; font-weight: 700;">🟡 Order Soon</div>
-                      <div style="font-size: 22px; font-weight: 800; color: #d97706; margin-top: 2px;">{len(warn_items)}</div>
+                  <td class="summary-cell" style="padding: 6px; width: 33%;">
+                    <div class="summary-card" style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 12px; text-align: center;">
+                      <div class="summary-label" style="font-size: 11px; text-transform: uppercase; color: #d97706; font-weight: 700;">🟡 Order Soon</div>
+                      <div class="summary-value" style="font-size: 22px; font-weight: 800; color: #d97706; margin-top: 2px;">{len(warn_items)}</div>
                     </div>
                   </td>
                 </tr>
@@ -426,17 +552,17 @@ class Command(BaseCommand):
             </div>
 
             <!-- Main Content -->
-            <div style="padding: 24px;">
+            <div class="main-content" style="padding: 24px;">
 
               <!-- Urgent Section -->
               <div style="margin-bottom: 28px;">
-                <div style="display: flex; align-items: center; margin-bottom: 12px;">
+                <div style="margin-bottom: 12px;">
                   <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #b91c1c;">
                     🚨 Urgent: Order Now ({len(urgent_items)} Items)
                   </h3>
                 </div>
-                <div style="border: 1px solid #fecaca; border-radius: 8px; overflow: hidden;">
-                  <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <div class="table-shell" style="border: 1px solid #fecaca; border-radius: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch;">
+                  <table class="po-table" style="width: 100%; border-collapse: collapse; text-align: left;">
                     <thead>
                       <tr style="background: #fef2f2; color: #991b1b; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;">
                         <th style="padding: 10px 12px;">Product / Category</th>
@@ -456,13 +582,13 @@ class Command(BaseCommand):
 
               <!-- Order Soon Section -->
               <div style="margin-bottom: 28px;">
-                <div style="display: flex; align-items: center; margin-bottom: 12px;">
+                <div style="margin-bottom: 12px;">
                   <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: #b45309;">
                     ⚠️ Need to Order Soon ({len(warn_items)} Items)
                   </h3>
                 </div>
-                <div style="border: 1px solid #fde68a; border-radius: 8px; overflow: hidden;">
-                  <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                <div class="table-shell" style="border: 1px solid #fde68a; border-radius: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch;">
+                  <table class="po-table" style="width: 100%; border-collapse: collapse; text-align: left;">
                     <thead>
                       <tr style="background: #fffbeb; color: #92400e; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em;">
                         <th style="padding: 10px 12px;">Product / Category</th>
@@ -482,7 +608,7 @@ class Command(BaseCommand):
 
               <!-- Action Call to Action Button -->
               <div style="text-align: center; margin-top: 32px; padding: 16px 0; border-top: 1px dashed #cbd5e1;">
-                <a href="https://oblutools.com/inventory/purchase-order/" 
+                <a class="cta-btn" href="https://oblutools.com/inventory/purchase-order/" 
                    style="display: inline-block; background: #2563eb; color: #ffffff; text-decoration: none; padding: 12px 28px; font-size: 14px; font-weight: 700; border-radius: 6px; box-shadow: 0 2px 4px rgba(37,99,235,0.2);">
                   Open Purchase Order Planner &rarr;
                 </a>
@@ -491,7 +617,7 @@ class Command(BaseCommand):
             </div>
 
             <!-- Footer -->
-            <div style="background: #f8fafc; padding: 16px 24px; font-size: 11px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0;">
+            <div class="email-footer" style="background: #f8fafc; padding: 16px 24px; font-size: 11px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0;">
               This notification was generated by the Oblu Tools automated inventory management system.<br>
               Recipients: operations@obluhc.com, accounts@obluhc.com, nitin.a@obluhc.com, abhijay.obluhc@gmail.com, swasti.obluhc@gmail.com
             </div>
