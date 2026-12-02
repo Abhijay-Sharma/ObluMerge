@@ -98,6 +98,22 @@ def get_effective_product_tax_and_msp(item_name, voucher_date, base_tax_rate, ba
     return resolved_tax, base_msp
 
 
+def gst_deduction(gross_amount, tax_rate):
+    """
+    Extracts GST from a tax-inclusive gross incentive amount:
+        net = gross / (1 + tax_rate / 100)
+        tax_deducted = gross - net
+    (18% GST -> 15.25% effective deduction, 5% GST -> 4.76% effective deduction).
+    """
+    gross = Decimal(str(gross_amount or 0))
+    rate = Decimal(str(tax_rate or 0))
+    if gross <= 0 or rate <= 0:
+        return Decimal("0.00"), gross.quantize(Decimal("0.01"))
+    net = (gross / (Decimal("1") + (rate / Decimal("100")))).quantize(Decimal("0.01"))
+    tax_deducted = (gross - net).quantize(Decimal("0.01"))
+    return tax_deducted, net
+
+
 EXCLUDED_SALESPERSON_NAMES = [
     'abhijay', 'aryan', 'charan', 'danish', 'jackson', 'mukesh',
     'nimit', 'online', 'raman', 'vibhuti', 'online order', 'test1'
@@ -870,8 +886,7 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
                 if is_above_msp
                 else Decimal("0")
             )
-            asm_tax_deducted = (asm_incentive_amount * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
-            asm_net_amount = asm_incentive_amount - asm_tax_deducted
+            asm_tax_deducted, asm_net_amount = gst_deduction(asm_incentive_amount, tax_rate)
             team_performance_report[salesperson.id]["asm_earned"] += asm_incentive_amount
             team_performance_report[salesperson.id]["asm_earned_net"] += asm_net_amount
 
@@ -895,8 +910,7 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
                     else:
                         sales_head_override_amount = quantity_with_multiplier * (rsm_cascade_rate * Decimal('0.5'))
 
-            sh_tax_deducted = (sales_head_override_amount * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
-            sh_net_override = sales_head_override_amount - sh_tax_deducted
+            sh_tax_deducted, sh_net_override = gst_deduction(sales_head_override_amount, tax_rate)
 
             sh_target = team_performance_report[salesperson.id]["target"]
             zero_reason = ""
@@ -1050,9 +1064,9 @@ class SalesHeadDashboardView(RBACViewMixin, TemplateView):
                         else:
                             sh_amt = qty_mult * (rsm_cascade * Decimal("0.5"))
 
-                    sh_tax = (sh_amt * (t_rate / Decimal("100"))).quantize(Decimal("0.01"))
+                    sh_tax, sh_net = gst_deduction(sh_amt, t_rate)
                     month_arrears_gross += sh_amt
-                    month_arrears_net += (sh_amt - sh_tax)
+                    month_arrears_net += sh_net
 
                 if month_arrears_gross > 0:
                     sh_arrears_list.append({
@@ -1266,10 +1280,8 @@ class RSMTeamIncentiveDashboardView(RBACViewMixin, TemplateView):
                 asm_val = (t_qty * final_asm_rate) if is_above_msp else Decimal("0.00")
                 rsm_val = (t_qty * final_rsm_rate) if is_above_msp else Decimal("0.00")
 
-                asm_tax_deduct = (Decimal(str(asm_val)) * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
-                asm_net_val = Decimal(str(asm_val)) - asm_tax_deduct
-                rsm_tax_deduct = (Decimal(str(rsm_val)) * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
-                rsm_net_val = Decimal(str(rsm_val)) - rsm_tax_deduct
+                asm_tax_deduct, asm_net_val = gst_deduction(asm_val, tax_rate)
+                rsm_tax_deduct, rsm_net_val = gst_deduction(rsm_val, tax_rate)
 
                 if not is_trigger_on:
                     asm_triggered_off += asm_val
@@ -1398,9 +1410,9 @@ class RSMTeamIncentiveDashboardView(RBACViewMixin, TemplateView):
                         final_rsm_rate = (Decimal("1.00") if asm_vol >= 1000 else Decimal("0.00")) if cfg.has_dynamic_price else rsm_base
                         t_qty = Decimal(str(pi.quantity)) * cfg.pack_size_multiplier
                         rsm_gross = t_qty * final_rsm_rate
-                        rsm_tax = (rsm_gross * (t_rate / Decimal("100"))).quantize(Decimal("0.01"))
+                        rsm_tax, rsm_net = gst_deduction(rsm_gross, t_rate)
                         month_rsm_gross += rsm_gross
-                        month_rsm_net += (rsm_gross - rsm_tax)
+                        month_rsm_net += rsm_net
 
                     if month_rsm_gross > 0:
                         rsm_arrears_list.append({
@@ -1718,8 +1730,8 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                         continue
                     earning, _, p_tax = calculate_item_earning(pi, past_month_vol)
                     past_month_unpaid_sum += earning
-                    p_tax_deduct = (earning * (p_tax / Decimal("100"))).quantize(Decimal("0.01"))
-                    past_month_unpaid_net += (earning - p_tax_deduct)
+                    p_tax_deduct, p_net = gst_deduction(earning, p_tax)
+                    past_month_unpaid_net += p_net
 
                 if past_month_unpaid_sum > 0:
                     historical_arrears_breakdown.append({
@@ -1786,8 +1798,7 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                 total_revenue_accumulated += Decimal(str(party_row.amount if party_row else (item.voucher.amount or 0)))
 
             earning, is_item_above_msp, item_tax_rate = calculate_item_earning(item, current_month_dynamic_volume)
-            item_tax_deduct = (earning * (item_tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
-            item_net = earning - item_tax_deduct
+            item_tax_deduct, item_net = gst_deduction(earning, item_tax_rate)
 
             if is_trigger_on:
                 current_month_potential += earning
@@ -1817,6 +1828,7 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                             product_totals_map[prod_key] = {
                                 "potential_payout": Decimal("0.00"),
                                 "ready_payout": Decimal("0.00"),
+                                "sold_qty": Decimal("0.00"),
                                 "paid_qty": Decimal("0.00"),
                                 "rate": final_r,
                                 "tax_rate": item_tax_rate,
@@ -1824,7 +1836,9 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                                 "after_tax_payout": Decimal("0.00"),
                             }
 
-                        product_totals_map[prod_key]["paid_qty"] += item.quantity
+                        product_totals_map[prod_key]["sold_qty"] += item.quantity
+                        if is_item_above_msp:
+                            product_totals_map[prod_key]["paid_qty"] += item.quantity
                         product_totals_map[prod_key]["ready_payout"] += earning
                         product_totals_map[prod_key]["tax_deducted"] += item_tax_deduct
                         product_totals_map[prod_key]["after_tax_payout"] += item_net
@@ -1848,6 +1862,7 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
                 "net_earning": item_net,
             })
 
+        total_breakdown_sold_qty = sum(p["sold_qty"] for p in product_totals_map.values())
         total_breakdown_paid_qty = sum(p["paid_qty"] for p in product_totals_map.values())
         total_breakdown_gross = sum(p["ready_payout"] for p in product_totals_map.values())
         total_breakdown_tax = sum(p["tax_deducted"] for p in product_totals_map.values())
@@ -1865,6 +1880,7 @@ class ASMIncentiveCalculatorPaidOnlyView(RBACViewMixin, TemplateView):
         context.update({
             "rows": transaction_log_rows,
             "product_totals": product_totals_map,
+            "total_breakdown_sold_qty": total_breakdown_sold_qty,
             "total_breakdown_paid_qty": total_breakdown_paid_qty,
             "total_breakdown_gross": total_breakdown_gross,
             "total_breakdown_tax": total_breakdown_tax,
@@ -1928,8 +1944,7 @@ class RSMIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
         _, rsm_base = rule.get_effective_rates
         rsm_rate = (Decimal("1.00") if asm_vol >= 1000 else Decimal("0.00")) if rule.has_dynamic_price else rsm_base
         gross = (Decimal(str(item.quantity)) * rule.pack_size_multiplier) * rsm_rate
-        tax_deduct = (gross * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
-        net = gross - tax_deduct
+        tax_deduct, net = gst_deduction(gross, tax_rate)
         return gross, tax_deduct, net, tax_rate, True
 
     def get_context_data(self, **kwargs):
@@ -2271,8 +2286,7 @@ class SalesHeadIncentivePaidUnpaidView(RBACViewMixin, TemplateView):
             else:
                 gross = qty_mult * (rsm_cascade * Decimal("0.5"))
 
-        tax_deduct = (gross * (tax_rate / Decimal("100"))).quantize(Decimal("0.01"))
-        net = gross - tax_deduct
+        tax_deduct, net = gst_deduction(gross, tax_rate)
         return gross, tax_deduct, net, tax_rate, is_above_msp
 
     def get_context_data(self, **kwargs):

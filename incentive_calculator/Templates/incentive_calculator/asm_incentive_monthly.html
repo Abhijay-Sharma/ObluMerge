@@ -364,13 +364,14 @@
         <div class="card">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
                 <h3 style="margin: 0;">Payout Breakdown by Product</h3>
-                <span style="font-size: 12px; color: var(--text-muted);">Tax deducted per product bracket (5% / 18%)</span>
+                <span style="font-size: 12px; color: var(--text-muted);">Reverse GST extracted per product bracket (5% → 4.76%, 18% → 15.25%)</span>
             </div>
             <div class="table-responsive">
                 <table>
                     <thead>
                         <tr>
                             <th>Product Name</th>
+                            <th style="text-align: right;">Total Sold Qty</th>
                             <th style="text-align: right;">Total Paid Qty</th>
                             <th style="text-align: right;">Applied Rate</th>
                             <th style="text-align: right;">Gross Payout</th>
@@ -383,7 +384,8 @@
                         {% for name, data in product_totals.items %}
                         <tr>
                             <td><b>{{ name }}</b></td>
-                            <td style="text-align: right;">{{ data.paid_qty|floatformat:0 }}</td>
+                            <td style="text-align: right; color: var(--text-muted);">{{ data.sold_qty|floatformat:0 }}</td>
+                            <td style="text-align: right; font-weight: 700;">{{ data.paid_qty|floatformat:0 }}</td>
                             <td style="text-align: right;" class="product-green">₹{{ data.rate|floatformat:2 }}</td>
                             <td style="text-align: right;">₹{{ data.ready_payout|floatformat:2 }}</td>
                             <td style="text-align: center;">
@@ -398,7 +400,7 @@
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 20px;">No cleared product incentives found for this period.</td>
+                            <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 20px;">No cleared product incentives found for this period.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -406,6 +408,7 @@
                     <tfoot>
                         <tr style="background: rgba(128, 128, 128, 0.08); font-weight: bold; border-top: 2px solid var(--border-color);">
                             <td style="font-size: 13px; text-transform: uppercase;">TOTAL</td>
+                            <td style="text-align: right; font-size: 13px; color: var(--text-muted);">{{ total_breakdown_sold_qty|floatformat:0 }}</td>
                             <td style="text-align: right; font-size: 13px;">{{ total_breakdown_paid_qty|floatformat:0 }}</td>
                             <td style="text-align: right;">—</td>
                             <td style="text-align: right; font-size: 13px;">₹{{ total_breakdown_gross|floatformat:2 }}</td>
