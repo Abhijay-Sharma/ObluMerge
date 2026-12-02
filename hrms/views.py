@@ -37,7 +37,6 @@ from .email_logic import send_leave_notification_email
 from access_control.mixins import RBACViewMixin
 from access_control.services import can, scope_queryset
 
-
 @login_required
 @require_POST
 def bulk_download_resumes(request):
@@ -8767,6 +8766,303 @@ class KioskPunchInView(View):
             'message': f'{matched_employee.full_name}: {action_type} recorded at {now.strftime("%I:%M %p")}'
         })
 
+
+class MobilePunchInView(LoginRequiredMixin, View):
+    @method_decorator(csrf_exempt)
+    def dispatch(self, *args, **kwargs):
+        return super().dispatch(*args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        try:
+            employee = request.user.employee_profile
+        except AttributeError:
+            return JsonResponse({'success': False, 'code': 'NO_PROFILE', 'error': 'No linked employee profile found.'},
+                                status=400)
+
+        # Security check for attendance mode
+        if employee.attendance_mode != Employee.AttendanceMode.REMOTE_FIELD:
+            return JsonResponse({
+                'success': False,
+                'code': 'OFFICE_ONLY',
+                'error': 'Remote mobile punch is disabled for your profile. '
+                         'Please punch using the office tablet at reception.'
+            }, status=403)
+
+        photo = request.FILES.get('punch_photo')
+        lat = request.POST.get('latitude')
+        lng = request.POST.get('longitude')
+
+        if not photo or not lat or not lng:
+            return JsonResponse(
+                {'success': False, 'code': 'MISSING_DATA', 'error': 'Photo and GPS coordinates are required.'},
+                status=400)
+
+        biometric = getattr(employee, 'biometric', None)
+        if not biometric:
+            return JsonResponse({
+                'success': False,
+                'code': 'NOT_ENROLLED',
+                'error': 'Face not enrolled. You must register your biometric face profile first.',
+                'message': 'Face not enrolled. You must register your biometric face profile first.'
+            }, status=400)
+
+        # ──────────────────────────────────────────────────────
+        # SYNCHRONOUS 1:1 VERIFICATION — Must pass BEFORE record
+        # ──────────────────────────────────────────────────────
+        punch_time = timezone.now()
+        today = timezone.localdate()
+
+        # Read photo bytes for verification
+        photo_bytes = photo.read()
+        photo.seek(0)  # Reset for Django's file save
+
+        is_match, verify_code, verify_msg, verify_dist = verify_1_to_1(photo_bytes, biometric.face_encoding)
+        _bio_logger.info(
+            "[Mobile Punch] Employee %s (%s) — match=%s, code=%s, msg=%s, dist=%s",
+            employee.full_name, employee.employee_code, is_match, verify_code, verify_msg, verify_dist
+        )
+
+        if not is_match:
+            return JsonResponse({
+                'success': False,
+                'code': verify_code or 'VERIFICATION_FAILED',
+                'error': f'Face verification failed. {verify_msg} '
+                         f'Please ensure you are facing the camera directly with good lighting.',
+                'message': f'Face verification failed. {verify_msg} '
+                           f'Please ensure you are facing the camera directly with good lighting.',
+                'status': 'rejected'
+            }, status=403)
+
+        # ── Fetch today's attendance record (preserve existing punches on face update) ──
+        attendance = AttendanceRecord.objects.filter(employee=employee, attendance_date=today).first()
+
+        # ── Strict 3-State Flow with Double-Tap Protection ──
+        if attendance is None:
+            # State 1: Fresh Punch In
+            attendance = AttendanceRecord.objects.create(
+                employee=employee,
+                attendance_date=today,
+                check_in=punch_time,
+                punch_in_latitude=lat,
+                punch_in_longitude=lng,
+                punch_in_photo=photo,
+                is_face_verified=True,
+                punch_source='mobile',
+                status=AttendanceRecord.Status.PRESENT,
+            )
+            action_type = "Punch In"
+        elif not attendance.check_in:
+            # Record exists (e.g. created by admin/leave) but no check-in -> Punch In
+            attendance.check_in = punch_time
+            attendance.punch_in_latitude = lat
+            attendance.punch_in_longitude = lng
+            attendance.punch_in_photo = photo
+            attendance.is_face_verified = True
+            attendance.punch_source = 'mobile'
+            attendance.status = AttendanceRecord.Status.PRESENT
+            attendance.save()
+            action_type = "Punch In"
+        elif not attendance.check_out:
+            # State 2: Check-in exists, attempting Punch Out
+            # Double-tap guard: prevent accidental immediate punch-out within 60 seconds
+            seconds_since_check_in = (punch_time - attendance.check_in).total_seconds()
+            if seconds_since_check_in < 60:
+                return JsonResponse({
+                    'success': False,
+                    'code': 'DOUBLE_TAP_GUARD',
+                    'error': f"Punch In already recorded {int(seconds_since_check_in)}s ago. Please wait 1 minute before punching out.",
+                    'message': f"Punch In already recorded {int(seconds_since_check_in)}s ago. Please wait 1 minute before punching out."
+                }, status=400)
+
+            attendance.check_out = punch_time
+            attendance.punch_out_latitude = lat
+            attendance.punch_out_longitude = lng
+            attendance.save()  # Triggers total_hours and status recalculation
+            action_type = "Punch Out"
+        else:
+            # State 3: Both check_in and check_out already recorded -> Day is complete!
+            return JsonResponse({
+                'success': False,
+                'code': 'DAY_COMPLETE',
+                'error': f"{employee.full_name}: You have already punched in and out today. Attendance is complete.",
+                'message': f"{employee.full_name}: You have already punched in and out today. Attendance is complete."
+            }, status=400)
+
+        # ── Comp Off Credit (Punch In on Sunday / Holiday only) ───────────
+        if action_type == "Punch In":
+            try:
+                from .comp_off_logic import is_off_day, credit_comp_off
+                is_off, _reason = is_off_day(employee, today)
+                if is_off:
+                    credit_comp_off(employee, attendance)
+            except Exception:
+                pass  # Never block the punch on a CO error
+
+
+        local_time = timezone.localtime(punch_time)
+        return JsonResponse({
+            'success': True,
+            'status': 'success',
+            'action': action_type,
+            'attendance_id': attendance.id,
+            # 'time': punch_time.strftime('%I:%M %p'),
+            # 'message': f'{action_type} recorded at {punch_time.strftime("%I:%M %p")}. Face verified successfully.'
+            'time': local_time.strftime('%I:%M %p'),
+            'message': f'{action_type} recorded at {local_time.strftime("%I:%M %p")}. Face verified successfully.'
+})
+# ─────────────────────────────────────────────────────────────
+# 3. KIOSK PUNCH (1:N — Vectorised Matching, Async Re-verify)
+# ─────────────────────────────────────────────────────────────
+class KioskPunchInView(View):
+    @method_decorator(csrf_exempt)
+    def dispatch(self, *args, **kwargs):
+        return super().dispatch(*args, **kwargs)
+
+    def _get_image_source(self, request):
+        """
+        Extract image from file upload or base64 canvas data.
+        Returns (image_source, photo_file_for_storage, photo_bytes, error).
+        """
+        photo = request.FILES.get('punch_photo')
+        if photo:
+            photo_bytes = photo.read()
+            photo.seek(0)
+            return photo, photo, photo_bytes, None
+
+        image_data = request.POST.get('image_data', '').strip()
+        if image_data:
+            try:
+                import re
+                cleaned = re.sub(r'^data:image/[^;]+;base64,', '', image_data, flags=re.IGNORECASE)
+                raw_bytes = base64.b64decode(cleaned)
+                photo_file = ContentFile(raw_bytes, name='kiosk_frame.jpg')
+                return image_data, photo_file, raw_bytes, None
+            except Exception:
+                return None, None, None, 'Invalid image data from camera.'
+
+        return None, None, None, 'Camera frame required.'
+
+    def post(self, request, *args, **kwargs):
+        image_source, photo_file, photo_bytes, img_error = self._get_image_source(request)
+        if img_error:
+            return JsonResponse({'success': False, 'code': 'INVALID_IMAGE', 'error': img_error, 'message': img_error},
+                                status=400)
+
+        # Verify biometric enrollment exists in system
+        all_biometrics = EmployeeBiometric.objects.select_related('employee').all()
+        if not all_biometrics.exists():
+            return JsonResponse({
+                'success': False,
+                'code': 'NO_ENROLLED_FACES',
+                'error': 'No enrolled biometrics found in the system. Please enroll your face first.',
+                'message': 'No enrolled biometrics found in the system. Please enroll your face first.'
+            }, status=400)
+
+        # Vectorised 1:N match with calibrated threshold
+        matched_employee, match_code, match_msg, match_dist = match_1_to_n(image_source, all_biometrics)
+
+        if not matched_employee:
+            return JsonResponse({
+                'success': False,
+                'code': match_code or 'NOT_RECOGNIZED',
+                'error': match_msg or 'Face not recognized. Ensure you are enrolled and facing the camera directly.',
+                'message': match_msg or 'Face not recognized. Ensure you are enrolled and facing the camera directly.'
+            }, status=401)
+
+        # Check biometric profile of matched employee
+        biometric = getattr(matched_employee, 'biometric', None)
+        if not biometric:
+            return JsonResponse({
+                'success': False,
+                'code': 'NOT_ENROLLED',
+                'employee_name': matched_employee.full_name,
+                'error': f'{matched_employee.full_name} is not enrolled in biometrics. Please enroll your face first.',
+                'message': f'{matched_employee.full_name} is not enrolled in biometrics. Please enroll your face first.'
+            }, status=400)
+
+        today = timezone.localdate()
+        now = timezone.now()
+
+        # ── Fetch today's attendance record (preserve existing punches on face update) ──
+        attendance = AttendanceRecord.objects.filter(employee=matched_employee, attendance_date=today).first()
+
+        # ── Strict 3-State Flow with Double-Tap Protection ──
+        if attendance is None:
+            # State 1: Fresh Punch In
+            attendance = AttendanceRecord.objects.create(
+                employee=matched_employee,
+                attendance_date=today,
+                check_in=now,
+                punch_in_photo=photo_file,
+                is_face_verified=True,
+                punch_source='kiosk',
+                status=AttendanceRecord.Status.PRESENT,
+            )
+            action_type = "Punch In"
+        elif not attendance.check_in:
+            # Record exists but no check_in yet -> Punch In
+            attendance.check_in = now
+            attendance.punch_in_photo = photo_file
+            attendance.is_face_verified = True
+            attendance.punch_source = 'kiosk'
+            attendance.status = AttendanceRecord.Status.PRESENT
+            attendance.save()
+            action_type = "Punch In"
+        elif not attendance.check_out:
+            # State 2: Check-in exists, attempting Punch Out
+            # Double-tap guard: prevent accidental immediate punch-out within 60 seconds
+            seconds_since_check_in = (now - attendance.check_in).total_seconds()
+            if seconds_since_check_in < 60:
+                return JsonResponse({
+                    'success': False,
+                    'code': 'DOUBLE_TAP_GUARD',
+                    'employee_name': matched_employee.full_name,
+                    'error': f"{matched_employee.full_name}: Punch In already recorded {int(seconds_since_check_in)}s ago. Please wait 1 minute before punching out.",
+                    'message': f"{matched_employee.full_name}: Punch In already recorded {int(seconds_since_check_in)}s ago. Please wait 1 minute before punching out."
+                }, status=400)
+
+            attendance.check_out = now
+            attendance.save()  # Recalculates gross hours and thresholds
+            action_type = "Punch Out"
+        else:
+            # State 3: Both check_in and check_out already recorded -> Day is complete!
+            return JsonResponse({
+                'success': False,
+                'code': 'DAY_COMPLETE',
+                'employee_name': matched_employee.full_name,
+                'error': f"{matched_employee.full_name}: You have already punched in and out today. Attendance is complete.",
+                'message': f"{matched_employee.full_name}: You have already punched in and out today. Attendance is complete."
+            }, status=400)
+
+        # ── Comp Off Credit (Punch In on Sunday / Holiday only) ───────────
+        if action_type == "Punch In":
+            try:
+                from .comp_off_logic import is_off_day, credit_comp_off
+                is_off, _reason = is_off_day(matched_employee, today)
+                if is_off:
+                    credit_comp_off(matched_employee, attendance)
+            except Exception:
+                pass  # Never block the punch on a CO error
+
+        # Optional: background re-verification for audit trail
+        if photo_bytes:
+            _BIO_POOL.submit(
+                _verify_kiosk_async,
+                attendance.id,
+                photo_bytes,
+                matched_employee.id,
+            )
+        local_now = timezone.localtime(now )
+        return JsonResponse({
+            'success': True,
+            'employee_name': matched_employee.full_name,
+            'employee_code': matched_employee.employee_code,
+            'action': action_type,
+            # 'time': now.strftime('%I:%M %p'),
+            # 'message': f'{matched_employee.full_name}: {action_type} recorded at {now.strftime("%I:%M %p")}'
+            'time': local_now.strftime('%I:%M %p'),
+            'message': f'{matched_employee.full_name}: {action_type} recorded at {local_now.strftime("%I:%M %p")}'
+        })
 
 # ─────────────────────────────────────────────────────────────
 # 4. LOCATION PING API (Background Tracking Loop)
