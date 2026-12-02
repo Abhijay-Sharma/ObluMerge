@@ -1133,6 +1133,7 @@ class CreditPeriodOverdueByPassRequest(models.Model):
     )
 
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="pending")
+    remark = models.TextField(blank=True, null=True)
 
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
