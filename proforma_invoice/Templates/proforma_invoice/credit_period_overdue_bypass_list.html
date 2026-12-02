@@ -51,6 +51,12 @@
                             <strong>Proforma #{{ req.proforma_invoice.id }}</strong>
                         {% endif %}
                     </p>
+
+                    {% if req.remark %}
+                    <div class="alert alert-warning mt-2 mb-0 py-2 px-3" style="font-size: 0.9rem;">
+                        <strong>Salesperson Remark:</strong> {{ req.remark }}
+                    </div>
+                    {% endif %}
                 </div>
                 <div class="text-end">
                     <span class="badge-status status-{{ req.status }}">{{ req.status }}</span>

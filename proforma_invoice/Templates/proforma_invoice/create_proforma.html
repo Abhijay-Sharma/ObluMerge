@@ -211,7 +211,7 @@
                      {% endif %}
                 </div>
 
-                <!-- Overdue Credit Alert Box -->
+                  <!-- Overdue Credit Alert Box -->
                 <div id="credit-lock-container" class="alert alert-danger mt-3" style="display:none; border-left: 8px solid #c0392b; color: #000; border-radius: 15px;">
                     <h5 style="color: #c0392b; font-weight:bold;">⚠️ CREDIT PERIOD EXCEEDED</h5>
                     <ul id="overdue-pi-list" style="font-weight: bold;"></ul>
@@ -220,6 +220,19 @@
                     {% else %}
                         <p>Locked until Admin / Sales Head approval.</p>
                     {% endif %}
+
+                    <div class="mt-2">
+                        <label for="id_credit_remark" class="form-label fw-bold" style="font-size: 0.9rem;">
+                            Remark for Credit Bypass (Optional):
+                        </label>
+                        <textarea
+                            name="credit_remark"
+                            id="id_credit_remark"
+                            rows="2"
+                            class="form-control"
+                            placeholder="e.g. Payment already settled / cheque received, pending Tally sync..."
+                        >{{ credit_remark|default:'' }}</textarea>
+                    </div>
                 </div>
 
                 <!-- EMI/PDC Covered Container -->

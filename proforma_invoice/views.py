@@ -452,12 +452,19 @@ class CreateProformaInvoiceView(RBACViewMixin, View):
 
                     # Credit Bypass Request
                     if has_credit_issue:
-                        bypass_req, _ = CreditPeriodOverdueByPassRequest.objects.get_or_create(
+                        credit_remark = request.POST.get("credit_remark", "").strip()
+                        bypass_req, created = CreditPeriodOverdueByPassRequest.objects.get_or_create(
                             customer=selected_customer,
                             proforma_invoice=invoice,
                             requested_by=request.user,
-                            defaults={'status': 'pending'}
+                            defaults={
+                                'status': 'pending',
+                                'remark': credit_remark,
+                            }
                         )
+                        if not created and credit_remark:
+                            bypass_req.remark = credit_remark
+                            bypass_req.save(update_fields=['remark'])
                         try:
                             to_emails = ["nitin.a@obluhc.com"]
                             cc_emails = [request.user.email] if request.user.email else []
