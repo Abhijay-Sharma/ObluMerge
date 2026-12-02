@@ -7,6 +7,9 @@
     <title>Quotation - {{ quotation.id }}</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <style>
+        *, *::before, *::after {
+    box-sizing: border-box;
+}
         @page { size: A4 portrait; margin: 10mm; }
         body { font-family: 'Arial', sans-serif; font-size: 12px; color: #000; margin: 0; padding: 0; }
         .wrapper { width: 100%; }
@@ -40,14 +43,31 @@
         .info-content { line-height: 1.5; font-size: 11.5px; font-weight: bold; }
 
         /* ================= ITEM TABLE ================= */
-        .item-table { border: 2px solid #000; margin-top: 10px; }
+        .item-table {
+            width: 100%;
+            border: 1.5px solid #000;
+            margin-top: 10px;
+            table-layout: fixed; /* <--- Keeps columns from expanding beyond 100% */
+        }
         .item-table thead th { background: #0b78a8; color: #fff; text-align: center; border: 1px solid #000; font-size: 11px; }
         .item-table tbody td { border: 1px solid #999; font-size: 11px; border-left: 1px solid #000;}
         .item-name { text-align: left; padding-left: 8px; }
 
         /* ================= TOTALS ================= */
-        .totals-wrapper { margin-top: -2px; display: flex; justify-content: flex-end; }
-        .totals-table { width: 320px; border: 2px solid #000; border-top: none; }
+        .totals-wrapper {
+            margin-top: -2px;
+            display: flex;
+            justify-content: flex-end;
+            width: 100%;
+        }
+        .totals-table {
+            width: 320px;
+            max-width: 55%;
+            border: 1.5px solid #000;
+            border-top: none;
+            table-layout: fixed;
+            margin-right: 0;
+        }
         .totals-table td { border-bottom: 1px solid #999; padding: 5px 10px; }
         .totals-table td:last-child { border-left: 1px solid #000; text-align: right; width: 120px; }
         .totals-highlight { background: #0b78a8; color: #fff; font-weight: bold; }
@@ -173,16 +193,26 @@
                 justify-content: center;
             }
 
-            .page {
-                width: 100% !important;
-                min-width: 0 !important;
-                min-height: auto !important;
-                padding: 14px 10px !important;
-                margin: 10px 0 !important;
-                box-shadow: 0 2px 8px rgba(0,0,0,0.08) !important;
-                overflow-x: auto;
-            }
+/* ✅ Correct code: zero extra padding because @page already has margins */
+        .page {
+            page-break-after: always !important;
+            break-after: page !important;
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+            border: none !important;
+            box-shadow: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+            overflow: hidden !important;
+        }
 
+        .page:last-child {
+            page-break-after: auto !important;
+            break-after: auto !important;
+        }
             .table-custom {
                 min-width: 580px;
             }
@@ -333,19 +363,20 @@
         </div>
 
         <table class="item-table">
-            <thead>
-                <tr>
-                    <th>#</th>
-                    <th class="item-name">Item Name</th>
-                    <th>HSN</th>
-                    <th>Qty</th>
-                    <th>Rate (Inc.)</th>
-                    <th>Rate (Exc.)</th>
-                    <th>Taxable</th>
-                    <th>GST%</th>
-                    <th>Amount</th>
-                </tr>
-            </thead>
+
+    <thead>
+        <tr>
+            <th style="width: 4%;">#</th>
+            <th class="item-name" style="width: 31%;">Item Name</th>
+            <th style="width: 9%;">HSN</th>
+            <th style="width: 5%;">Qty</th>
+            <th style="width: 11%;">Rate (Inc.)</th>
+            <th style="width: 11%;">Rate (Exc.)</th>
+            <th style="width: 11%;">Taxable</th>
+            <th style="width: 5%;">GST%</th>
+            <th style="width: 13%;">Amount</th>
+        </tr>
+    </thead>
             <tbody>
                 {% for row in recalculated_items %}
                 <tr>
@@ -382,7 +413,9 @@
             INR {{ Amount_in_words }}
         </div>
 
-        <div class="footer-note" style="margin-top: 40px; border-top: 1px solid #eee; padding-top: 10px;">
+        <<div class="footer-note" style="margin-top: 15px; border-top: 1px solid #eee; padding-top: 8px;">
+    Page 1 of 2 - Terms & Conditions on Next Page
+</div> class="footer-note" style="margin-top: 40px; border-top: 1px solid #eee; padding-top: 10px;">
             Page 1 of 2 - Terms & Conditions on Next Page
         </div>
     </div>
