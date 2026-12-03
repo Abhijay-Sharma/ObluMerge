@@ -4124,7 +4124,10 @@ class ProductContributionSummaryView(RBACViewMixin, TemplateView):
         # 3. Product-wise Summary
         product_stats = (
             stock_qs.values('item__id', 'item__name', 'item__category__name', 'item_name_text')
-            .annotate(total_sales=Sum('amount'))
+            .annotate(
+                total_sales=Sum('amount'),
+                total_qty=Sum('quantity'),
+            )
             .order_by('-total_sales')
         )
         search_query = self.request.GET.get('search', '').strip()
