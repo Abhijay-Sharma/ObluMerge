@@ -498,9 +498,16 @@
                 <span class="db-badge db-badge--waiting">{{ dispatch.get_status_display }}</span>
               {% endif %}
             </td>
+
             <td>
               {% if dispatch.invoice_number %}
-                <span class="db-mono">{{ dispatch.invoice_number }}</span>
+                {% if request.user|can:"proforma.view" %}
+                  <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" class="db-mono">
+                    {{ dispatch.invoice_number }}
+                  </a>
+                {% else %}
+                  <span class="db-mono">{{ dispatch.invoice_number }}</span>
+                {% endif %}
               {% else %}
                 <span class="db-mono db-mono--muted">—</span>
               {% endif %}

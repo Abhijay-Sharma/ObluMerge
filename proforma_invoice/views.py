@@ -5737,10 +5737,17 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
         context["remarks"] = dispatch.remarks.all()
         context["history"] = dispatch.history.all()
 
-        try:
-            context["invoice_file"] = dispatch.invoice_file
-        except:
-            context["invoice_file"] = None
+        # try:
+        #     # context["invoice_file"] = dispatch.invoice_file
+        #     context["invoice_files"] = dispatch.invoice_files.all().order_by("-uploaded_at")
+        # except:
+        #     context["invoice_file"] = None
+
+        context["invoice_files"] = (
+            dispatch.invoice_files
+            .select_related("uploaded_by")
+            .order_by("-uploaded_at")
+        )
 
         try:
             context["warehouse_dispatch"] = dispatch.warehousedispatch
@@ -5765,7 +5772,62 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
         # Dynamic RBAC roles passed to template
         context["is_accountant"] = is_accounts_user(self.request.user)
         context["is_warehouse"] = is_warehouse_user(self.request.user)
+
+        # =====================================================================
+        # 🟢 OPTION 3: GENERATE 1-CLICK WHATSAPP SHARE URL
+        # =====================================================================
+        whatsapp_share_url = None
+        warehouse_dispatch = context.get("warehouse_dispatch")
+        customer = getattr(dispatch.invoice, "customer", None) if dispatch.invoice else None
+
+        if customer and customer.phone and warehouse_dispatch and warehouse_dispatch.docket_number:
+            # 1. Clean customer phone (ensure 91 prefix for India)
+            raw_phone = re.sub(r"\D", "", str(customer.phone))
+            if len(raw_phone) == 10:
+                clean_phone = f"91{raw_phone}"
+            elif raw_phone.startswith("0") and len(raw_phone) == 11:
+                clean_phone = f"91{raw_phone[1:]}"
+            elif raw_phone.startswith("91") and len(raw_phone) >= 12:
+                clean_phone = raw_phone
+            else:
+                clean_phone = raw_phone
+
+            # 2. Build shipment tracking link
+            docket = warehouse_dispatch.docket_number
+            courier = dispatch.shipment_method.name if dispatch.shipment_method else "Courier"
+            tracking_link = ""
+            if dispatch.shipment_method and dispatch.shipment_method.tracking_url:
+                base_tracking = dispatch.shipment_method.tracking_url.strip()
+                if "{docket}" in base_tracking:
+                    tracking_link = base_tracking.replace("{docket}", docket)
+                else:
+                    tracking_link = f"{base_tracking}{docket}"
+
+            # 3. Construct professional pre-filled WhatsApp message
+            pi_label = f"PI #{dispatch.invoice.id}" if dispatch.invoice else "your invoice"
+            msg_lines = [
+                f"Hello *{customer.name}*,",
+                "",
+                f"Your order for *{pi_label}* has been dispatched! 🚀",
+                "",
+                f"📦 *Courier:* {courier}",
+                f"🔢 *Docket No:* {docket}",
+            ]
+            if tracking_link:
+                msg_lines.append(f"📍 *Track Online:* {tracking_link}")
+
+            msg_lines.extend([
+                "",
+                "Thank you for choosing *Oblu Healthcare LLP*!",
+                "For any queries, please feel free to reach out to us."
+            ])
+
+            encoded_message = urllib.parse.quote("\n".join(msg_lines))
+            whatsapp_share_url = f"https://wa.me/{clean_phone}?text={encoded_message}"
+
+        context["whatsapp_share_url"] = whatsapp_share_url
         return context
+
 
 
 # =========================================================================
@@ -5869,6 +5931,7 @@ class NotifyWarehouseView(RBACViewMixin, View):
 
         messages.success(request, "Warehouse notified successfully.")
         return redirect("dispatch_detail", pk=dispatch.id)
+
 
 
 class WarehousePackingSubmitView(RBACViewMixin, View):

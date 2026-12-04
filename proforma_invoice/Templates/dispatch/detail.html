@@ -1074,6 +1074,7 @@
   {% endif %}
 
   <!-- ── INVOICE PDF ─────────────────────────────────────────── -->
+  <!-- ── INVOICE PDFs ─────────────────────────────────────────── -->
   <div class="dp-card">
     <div class="dp-card__header">
       <div class="dp-card__header-icon dp-card__header-icon--gray">📄</div>
@@ -1084,11 +1085,23 @@
     </div>
     <div class="dp-card__body">
       {% if invoice_files %}
-        {% for invoice_file in invoice_files %}
-          <a href="{{ invoice_file.pdf.url }}" target="_blank" class="dp-btn dp-btn--success">
-            📥 View Invoice PDF
-          </a>
-        {% endfor %}
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          {% for inv in invoice_files %}
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #F8FAFC; border: 1px solid var(--border, #D4DFE9); border-radius: var(--radius-sm, 6px); flex-wrap: wrap;">
+              <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+                <span style="font-size: 13.5px; font-weight: 600; color: var(--text-primary, #0F1C2E); word-break: break-word;">
+                  📄 {{ inv.filename|default:inv.pdf.name }}
+                </span>
+                <span style="font-size: 11.5px; color: var(--text-muted, #8BA4BE);">
+                  Uploaded {{ inv.uploaded_at|date:"M d, Y, h:i a" }}{% if inv.uploaded_by %} by {{ inv.uploaded_by.get_full_name|default:inv.uploaded_by.username }}{% endif %}
+                </span>
+              </div>
+              <a href="{{ inv.pdf.url }}" target="_blank" rel="noopener noreferrer" class="dp-btn dp-btn--success">
+                📥 View Invoice PDF
+              </a>
+            </div>
+          {% endfor %}
+        </div>
       {% else %}
         <div class="dp-invoice-empty">
           <span>📭</span>
@@ -1097,7 +1110,6 @@
       {% endif %}
     </div>
   </div>
-
   <!-- ── PACKING PHOTOS ──────────────────────────────────────── -->
   <div class="dp-card">
     <div class="dp-card__header">
