@@ -53,14 +53,15 @@
       <a href="{% url 'proforma_invoice_dispatch' %}" class="btn">Dispatch Dashboard</a>
     {% endif %}
 
+      <!-------new or accounts dispatch ----- -->
+
+    {% if request.user|can:"dispatch.queue" %}
+      <a href="{% url 'accounts_dispatch_dashboard' %}" class="btn"> Accounts Dispatch Dashboard</a>
+    {% endif %}
+
     <!-- 7. Pricing Slabs & Courier Editor (Admin & Accounts Operations Only) -->
     {% if request.user|can:"product_tier.manage" %}
       <a href="{% url 'accountant_product_tier_manager' %}" class="btn">Bulk Product & Courier Change Price</a>
-    {% endif %}
-
-    <!-- 8. Credit Bypass Requests (Super Admin Only) -->
-    {% if request.user.is_superuser or 'admin' in user_roles %}
-      <a href="{% url 'overdue_bypass_list' %}" class="btn">Credit Bypass Requests</a>
     {% endif %}
 
   </div>

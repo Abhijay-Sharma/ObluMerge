@@ -188,6 +188,67 @@
     box-shadow: 0 0 0 3px rgba(30,111,217,0.1);
   }
 
+    /* ── BACK BUTTON ─────────────────────────────── */
+  .db-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    background: var(--white);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.15s;
+    margin-bottom: 16px;
+  }
+  .db-back-btn:hover {
+    background: var(--cloud);
+    color: var(--navy);
+    border-color: var(--steel);
+  }
+
+  /* ── DATE & STATUS FILTERS ───────────────────── */
+  .db-filter-select, .db-date-input {
+    padding: 6px 10px;
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-family: 'Inter', sans-serif;
+    color: var(--text-primary);
+    background: var(--white);
+    outline: none;
+  }
+  .db-filter-select:focus, .db-date-input:focus {
+    border-color: var(--accent);
+  }
+  .db-date-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+  .db-btn-reset {
+    padding: 6px 10px;
+    background: #f1f5f9;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    font-weight: 500;
+    transition: background 0.15s;
+  }
+  .db-btn-reset:hover {
+    background: var(--danger-lt);
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
   /* ── TABLE ───────────────────────────────────── */
   .db-table-wrap { overflow-x: auto; }
 
@@ -343,6 +404,11 @@
   <!-- ── RBAC GUARD: ACCOUNTS / FINANCE & ADMIN ONLY ───────────────── -->
   {% if is_accountant or "admin" in user_roles or "accounts_operations" in user_roles or request.user.is_superuser %}
 
+      <div>
+    <a href="{% url 'home' %}" class="db-back-btn">
+      ← Back to Menu
+    </a>
+  </div>
   <!-- ── PAGE HEADER ──────────────────────────────── -->
   <div class="db-page-header">
     <div>
@@ -375,12 +441,17 @@
           <div class="db-card__subtitle">Dispatches requiring accounts action are highlighted</div>
         </div>
       </div>
+
+
       <div class="db-filter-bar">
         <div class="db-search">
           <span class="db-search__icon">🔍</span>
           <input type="text" id="db-search-input" placeholder="Search customer, PI…" oninput="dbFilterTable(this.value)">
         </div>
       </div>
+
+
+
     </div>
 
     <div class="db-table-wrap">
@@ -392,6 +463,7 @@
             <th>Status</th>
             <th>Invoice No.</th>
             <th>Shipment</th>
+              <th>Docket No.</th>
             <th>Time in Stage</th>
             <th>Action</th>
           </tr>
@@ -440,9 +512,29 @@
                 <span style="color:var(--text-muted);">—</span>
               {% endif %}
             </td>
+                            <td>
+            {% if dispatch.warehousedispatch and dispatch.warehousedispatch.docket_number %}
+              {% if dispatch.shipment_method and dispatch.shipment_method.tracking_url %}
+                <a href="{{ dispatch.shipment_method.tracking_url }}{{ dispatch.warehousedispatch.docket_number }}"
+                   target="_blank"
+                   class="db-mono"
+                   style="font-weight: 600; text-decoration: underline; color: var(--accent);"
+                   title="Click to Track Shipment">
+                  ↗ {{ dispatch.warehousedispatch.docket_number }}
+                </a>
+              {% else %}
+                <span class="db-mono">{{ dispatch.warehousedispatch.docket_number }}</span>
+              {% endif %}
+            {% else %}
+              <span class="db-mono db-mono--muted">—</span>
+            {% endif %}
+          </td>
+
+
             <td>
               <span class="db-time">{{ dispatch.time_in_stage }}</span>
             </td>
+
             <td>
               {% if dispatch.status == "requested" or dispatch.status == "initiated" %}
                 <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-btn db-btn--primary">

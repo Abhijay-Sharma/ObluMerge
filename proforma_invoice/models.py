@@ -1598,6 +1598,9 @@ class DocketPhoto(models.Model):
         null=True
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    def __str__(self):
+        dispatch_id = self.warehouse_dispatch.dispatch_request_id if self.warehouse_dispatch else "N/A"
+        return f"Docket Photo #{self.id} (Dispatch #{dispatch_id})"
 
 class DispatchRemark(models.Model):
 
@@ -1618,6 +1621,12 @@ class DispatchRemark(models.Model):
     created_at = models.DateTimeField(
         auto_now_add=True
     )
+
+    def __str__(self):
+        username = self.user.username if self.user else "System"
+        msg_preview = (self.message[:30] + "...") if len(self.message) > 30 else self.message
+        return f"Remark by {username} on Dispatch #{self.dispatch_request_id}: \"{msg_preview}\""
+
 
     class Meta:
         ordering = ["created_at"]
@@ -1663,6 +1672,9 @@ class DispatchStateHistory(models.Model):
         auto_now_add=True
     )
 
+    def __str__(self):
+        return f"Dispatch #{self.dispatch_request_id}: {self.from_status or 'Start'} → {self.to_status}"
+
     class Meta:
         ordering = ["changed_at"]
 
@@ -1681,9 +1693,9 @@ def dispatch_invoice_upload_path(instance, filename):
 
 class DispatchInvoice(models.Model):
 
-    dispatch_request = models.OneToOneField(
+    dispatch_request = models.ForeignKey(
         DispatchRequest,
-        related_name="invoice_file",
+        related_name="invoice_files",
         on_delete=models.CASCADE
     )
 
@@ -1700,3 +1712,6 @@ class DispatchInvoice(models.Model):
     uploaded_at = models.DateTimeField(
         auto_now_add=True
     )
+
+    def __str__(self):
+        return f"Invoice for Dispatch #{self.dispatch_request_id}"

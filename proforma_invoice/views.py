@@ -5772,6 +5772,27 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
 # WORKFLOW TRANSITION ACTIONS (PURE RBAC)
 # =========================================================================
 
+def get_dispatch_email_thread_info(dispatch, status_label):
+    """
+    Ensures all workflow emails for a single Proforma Invoice
+    share the same anchor Subject and RFC headers so Gmail/Outlook thread them.
+    """
+    thread_msg_id = f"<dispatch-pi-{dispatch.invoice.id}@oblutools.com>"
+    base_subject = f"Dispatch: PI #{dispatch.invoice.id} - {dispatch.invoice.customer.name}"
+
+    if status_label == "Packing Required":
+        # Initial email that starts the thread
+        subject = f"📦 {base_subject} [Packing Required]"
+        headers = {"Message-ID": thread_msg_id}
+    else:
+        # Subsequent replies attached to the initial email
+        subject = f"Re: 📦 {base_subject} [{status_label}]"
+        headers = {
+            "In-Reply-To": thread_msg_id,
+            "References": thread_msg_id,
+        }
+    return subject, headers
+
 class NotifyWarehouseView(RBACViewMixin, View):
     rbac_permission = "proforma.dispatch"
 
@@ -5788,7 +5809,7 @@ class NotifyWarehouseView(RBACViewMixin, View):
 
         invoice_number = request.POST.get("invoice_number")
         shipment_method_id = request.POST.get("shipment_method")
-        invoice_pdf = request.FILES.get("invoice_pdf")
+        invoice_pdf = request.FILES.getlist("invoice_pdf")
 
         if not invoice_number:
             messages.error(request, "Invoice Number is required.")
@@ -5808,11 +5829,12 @@ class NotifyWarehouseView(RBACViewMixin, View):
         dispatch.shipment_method = shipment_method
         dispatch.save()
 
-        DispatchInvoice.objects.update_or_create(
-            dispatch_request=dispatch,
-            defaults={"pdf": invoice_pdf, "uploaded_by": request.user}
-        )
-
+        for pdf_file in invoice_pdf:
+            DispatchInvoice.objects.create(
+                dispatch_request=dispatch,
+                pdf=pdf_file,
+                uploaded_by=request.user
+            )
         old_status = dispatch.status
         dispatch.status = "waiting_for_packing"
         dispatch.save()
@@ -5830,19 +5852,21 @@ class NotifyWarehouseView(RBACViewMixin, View):
             if request.user.email and request.user.email not in cc_emails:
                 cc_emails.append(request.user.email)
 
-            subject = f"📦 Packing Required (PI #{dispatch.invoice.id}) - {dispatch.invoice.customer.name}"
+            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Required")
             html = render_to_string("dispatch/warehouse_notification.html", {"dispatch": dispatch})
             msg = EmailMultiAlternatives(
                 subject=subject,
                 body="Packing Required",
-                from_email="proforma@oblutools.com",  # Fixed domain
+                from_email="proforma@oblutools.com",
                 to=warehouse_emails,
-                cc=cc_emails  # Added CC
+                cc=cc_emails,
+                headers=headers
             )
             msg.attach_alternative(html, "text/html")
             msg.send(fail_silently=True)
         except Exception as e:
             logger.error(f"Warehouse notification email error: {e}")
+
         messages.success(request, "Warehouse notified successfully.")
         return redirect("dispatch_detail", pk=dispatch.id)
 
@@ -5899,21 +5923,22 @@ class WarehousePackingSubmitView(RBACViewMixin, View):
             if request.user.email and request.user.email not in cc_emails:
                 cc_emails.append(request.user.email)
 
-            subject = f"📦 Packing Submitted for Review (PI #{dispatch.invoice.id}) - {dispatch.invoice.customer.name}"
+            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Submitted")
             body_text = f"Packing photos have been submitted by the warehouse for PI #{dispatch.invoice.id}.\n\nPlease review and approve: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-
             msg = EmailMultiAlternatives(
                 subject=subject,
                 body=body_text,
                 from_email="proforma@oblutools.com",
                 to=to_emails,
-                cc=cc_emails
+                cc=cc_emails,
+                headers=headers
             )
             msg.send(fail_silently=True)
         except Exception as e:
             logger.error(f"Packing submission email error: {e}")
         messages.success(request, "Packing submitted successfully.")
         return redirect("dispatch_detail", pk=dispatch.id)
+
 
 class ApprovePackingView(RBACViewMixin, View):
     rbac_permission = "proforma.dispatch"
@@ -5945,15 +5970,15 @@ class ApprovePackingView(RBACViewMixin, View):
             cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com",
                          "accounts@obluhc.com"]
 
-            subject = f"✅ Packing Approved (PI #{dispatch.invoice.id}) - Ready for Carrier Dispatch"
+            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Approved")
             body_text = f"Packing has been approved for PI #{dispatch.invoice.id}.\nWarehouse may now hand over to carrier and enter docket number: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-
             msg = EmailMultiAlternatives(
                 subject=subject,
                 body=body_text,
                 from_email="proforma@oblutools.com",
                 to=to_emails,
-                cc=cc_emails
+                cc=cc_emails,
+                headers=headers
             )
             msg.send(fail_silently=True)
         except Exception as e:
@@ -6002,15 +6027,15 @@ class RejectPackingView(RBACViewMixin, View):
             cc_emails = ["abhijay.obluhc@gmail.com", "accounts@obluhc.com",
                          "operations@obluhc.com"]
 
-            subject = f"❌ Packing Rejected (PI #{dispatch.invoice.id}) - Re-packing Required"
+            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Rejected")
             body_text = f"Packing for PI #{dispatch.invoice.id} was rejected by Accounts.\n\nReason:\n{rejection_remark}\n\nPlease check: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-
             msg = EmailMultiAlternatives(
                 subject=subject,
                 body=body_text,
                 from_email="proforma@oblutools.com",
                 to=to_emails,
-                cc=cc_emails
+                cc=cc_emails,
+                headers=headers
             )
             msg.send(fail_silently=True)
         except Exception as e:
@@ -6085,15 +6110,15 @@ class WarehouseDispatchView(RBACViewMixin, View):
             to_emails = ["accounts@obluhc.com"]
             cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
 
-            subject = f"🚚 Order Dispatched by Warehouse (PI #{dispatch.invoice.id}) - Docket: {docket_number}"
+            subject, headers = get_dispatch_email_thread_info(dispatch, f"Dispatched - Docket: {docket_number}")
             body_text = f"PI #{dispatch.invoice.id} has been handed over to carrier.\nDocket Number: {docket_number}\n\nView details: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-
             msg = EmailMultiAlternatives(
                 subject=subject,
                 body=body_text,
                 from_email="proforma@oblutools.com",
                 to=to_emails,
-                cc=cc_emails
+                cc=cc_emails,
+                headers=headers
             )
             msg.send(fail_silently=True)
         except Exception as e:
@@ -6182,15 +6207,16 @@ class CompleteDispatchView(RBACViewMixin, View):
 
             cc_emails = ["abhijay.obluhc@gmail.com","operations@obluhc.com",]
 
-            subject = f"🎉 Order Fully Dispatched (PI #{invoice.id}) - {invoice.customer.name}"
-            body_text = f"Your dispatch request for PI #{invoice.id} ({invoice.customer.name}) has been completed.\nDocket Number: {getattr(dispatch, 'warehouse_dispatch', None) and dispatch.warehousedispatch.docket_number or 'N/A'}"
-
+            subject, headers = get_dispatch_email_thread_info(dispatch, "Completed")
+            docket_no = getattr(dispatch, 'warehouse_dispatch', None) and dispatch.warehouse_dispatch.docket_number or 'N/A'
+            body_text = f"Your dispatch request for PI #{invoice.id} ({invoice.customer.name}) has been completed.\nDocket Number: {docket_no}"
             msg = EmailMultiAlternatives(
                 subject=subject,
                 body=body_text,
                 from_email="proforma@oblutools.com",
                 to=recipients,
-                cc=cc_emails
+                cc=cc_emails,
+                headers=headers
             )
             msg.send(fail_silently=True)
         except Exception as e:
@@ -6198,7 +6224,6 @@ class CompleteDispatchView(RBACViewMixin, View):
 
         messages.success(request, "Dispatch completed successfully.")
         return redirect("dispatch_detail", pk=dispatch.id)
-
 #price and courier tier management page
 #price and courier tier management page
 

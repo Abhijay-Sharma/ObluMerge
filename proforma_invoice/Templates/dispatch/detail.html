@@ -630,6 +630,48 @@
     </div>
   </div>
 
+     <!-- ── PRODUCTS & QUANTITIES ─────────────────────────── -->
+  <div class="dp-card">
+    <div class="dp-card__header">
+      <div class="dp-card__header-icon dp-card__header-icon--blue">📦</div>
+      <div>
+        <div class="dp-card__title">Order Items / Products</div>
+        <div class="dp-card__subtitle">Items and quantities included in this dispatch</div>
+      </div>
+    </div>
+    <div class="dp-card__body" style="padding: 0;">
+      <table class="dp-table">
+        <thead>
+          <tr>
+            <th style="width: 50px;">#</th>
+            <th>Product Name</th>
+            <th style="text-align: right; width: 120px;">Quantity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in dispatch.invoice.items.all %}
+          <tr>
+            <td style="color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">{{ forloop.counter }}</td>
+            <td style="font-weight: 500; color: var(--text-primary);">{{ item.product.name }}</td>
+            <td style="text-align: right; font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 13px;">
+              {{ item.quantity }}
+            </td>
+          </tr>
+          {% empty %}
+          <tr>
+            <td colspan="3">
+              <div class="dp-empty-state">
+                <span>📦</span>
+                No products found in this proforma invoice.
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- ═══════════════════════════════════════════════════════ -->
   <!-- STATUS-DRIVEN ACTION PANELS                            -->
   <!-- ═══════════════════════════════════════════════════════ -->
@@ -666,8 +708,8 @@
             </div>
 
             <div class="dp-field">
-              <label class="dp-label">Invoice PDF <span>*</span></label>
-              <input type="file" name="invoice_pdf" accept=".pdf" class="dp-input dp-file-input" required>
+              <label class="dp-label">Invoice PDF(s) <span>*</span></label>
+              <input type="file" name="invoice_pdf " accept=".pdf" class="dp-input dp-file-input" multiple required>
             </div>
 
             <div class="dp-form-actions">
@@ -738,7 +780,7 @@
                     <!-- REMARK -->
                     <div class="dp-field">
                         <label class="dp-label">
-                            Remarks
+                            Weight Add /Remarks
                         </label>
                         <textarea
                             name="remark"
@@ -955,10 +997,24 @@
         </div>
       </form>
 
-      <form method="post" action="{% url 'complete_dispatch' dispatch.id %}">
-        {% csrf_token %}
-        <button type="submit" class="dp-btn dp-btn--success">✅ Complete Dispatch</button>
-      </form>
+<!--      <form method="post" action="{% url 'complete_dispatch' dispatch.id %}">-->
+<!--        {% csrf_token %}-->
+<!--        <button type="submit" class="dp-btn dp-btn&#45;&#45;success">✅ Complete Dispatch</button>-->
+<!--      </form>-->
+
+              <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+        <form method="post" action="{% url 'complete_dispatch' dispatch.id %}" style="display:inline;">
+          {% csrf_token %}
+          <button type="submit" class="dp-btn dp-btn--success">✅ Complete Dispatch</button>
+        </form>
+
+        {% if whatsapp_share_url %}
+        <a href="{{ whatsapp_share_url }}" target="_blank" class="dp-btn" style="background-color: #25D366; color: #ffffff; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; border: none; box-shadow: 0 2px 8px rgba(37,211,102,0.35);">
+          💬 Share Tracking on WhatsApp
+        </a>
+        {% endif %}
+      </div>
+
     </div>
   </div>
   {% endif %}
@@ -981,7 +1037,8 @@
           <div class="dp-complete-banner__body">Invoice has been marked as dispatched and all records are closed.</div>
         </div>
       </div>
-      {% if warehouse_dispatch %}
+
+            {% if warehouse_dispatch %}
       <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
         <div>
           <div class="dp-detail-label" style="margin-bottom:4px;">Docket Number</div>
@@ -997,8 +1054,21 @@
           ↗ Track Shipment
         </a>
         {% endif %}
+
+        {% if whatsapp_share_url %}
+        <a
+          href="{{ whatsapp_share_url }}"
+          target="_blank"
+          class="dp-btn"
+          style="background-color: #25D366; color: #ffffff; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 8px; margin-top: auto; border: none; box-shadow: 0 2px 8px rgba(37,211,102,0.35);"
+        >
+          💬 Share Tracking on WhatsApp
+        </a>
+        {% endif %}
       </div>
       {% endif %}
+
+
     </div>
   </div>
   {% endif %}
@@ -1008,15 +1078,17 @@
     <div class="dp-card__header">
       <div class="dp-card__header-icon dp-card__header-icon--gray">📄</div>
       <div>
-        <div class="dp-card__title">Invoice PDF</div>
-        <div class="dp-card__subtitle">Uploaded invoice document</div>
+        <div class="dp-card__title">Invoice PDFs</div>
+        <div class="dp-card__subtitle">Uploaded invoice documents</div>
       </div>
     </div>
     <div class="dp-card__body">
-      {% if invoice_file %}
-        <a href="{{ invoice_file.pdf.url }}" target="_blank" class="dp-btn dp-btn--success">
-          📥 View Invoice PDF
-        </a>
+      {% if invoice_files %}
+        {% for invoice_file in invoice_files %}
+          <a href="{{ invoice_file.pdf.url }}" target="_blank" class="dp-btn dp-btn--success">
+            📥 View Invoice PDF
+          </a>
+        {% endfor %}
       {% else %}
         <div class="dp-invoice-empty">
           <span>📭</span>
