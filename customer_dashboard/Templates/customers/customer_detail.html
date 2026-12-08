@@ -1,54 +1,40 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ customer.name }} | Customer Detail</title>
-    
-    <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
-    <!-- Google Fonts (Inter) -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+{% extends "customers/base.html" %}
 
-    <style>
-        :root {
-            --primary-blue: #4361ee;
-            --success-green: #2ec4b6;
-            --danger-red: #e71d36;
-            --warning-yellow: #ff9f1c;
-            --indigo-unit: #6c5ce7;
-            --bg-light: #f8f9fa;
-        }
+{% block title %}{{ customer.name }} | Customer Detail{% endblock %}
 
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: var(--bg-light);
-            color: #2d3436;
-        }
+{% block extra_css %}
+<style>
+    :root {
+        --primary-blue: #4361ee;
+        --success-green: #2ec4b6;
+        --danger-red: #e71d36;
+        --warning-yellow: #ff9f1c;
+        --indigo-unit: #6c5ce7;
+    }
 
-        .card {
-            border: none;
-            border-radius: 16px;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
-            margin-bottom: 1.5rem;
-        }
+    .customer-detail-wrap .card {
+        border: 1px solid #eef2f6;
+        border-radius: 16px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+        margin-bottom: 1.5rem;
+    }
 
-        .card-header {
-            background-color: transparent !important;
-            border-bottom: 1px solid #f1f3f5 !important;
-            padding: 1.25rem;
-        }
+    .customer-detail-wrap .card-header {
+        background-color: transparent !important;
+        border-bottom: 1px solid #f1f3f5 !important;
+        padding: 1.25rem;
+    }
 
-        /* KPI Card Styling */
-        .kpi-card {
-            transition: transform 0.2s ease;
-            border-bottom: 4px solid transparent;
-        }
-        .kpi-card:hover {
-            transform: translateY(-5px);
-        }
+    /* KPI Card Styling */
+    .customer-detail-wrap .kpi-card {
+        border: none;
+        border-bottom: 4px solid transparent;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+        transition: transform 0.2s ease;
+    }
+    .customer-detail-wrap .kpi-card:hover {
+        transform: translateY(-5px);
+    }
         .icon-box {
             width: 48px;
             height: 48px;
@@ -108,16 +94,16 @@
         .badge-soft-danger { background-color: #ffeef0; color: var(--danger-red); }
         .badge-soft-warning { background-color: #fff8e6; color: #b7791f; }
 
-        .btn {
-            border-radius: 10px;
-            font-weight: 500;
-            padding: 0.6rem 1.2rem;
-        }
-    </style>
-</head>
-<body>
+    .customer-detail-wrap .btn:not(.btn-sm) {
+        border-radius: 10px;
+        font-weight: 500;
+        padding: 0.6rem 1.2rem;
+    }
+</style>
+{% endblock %}
 
-<div class="container-fluid py-4">
+{% block content %}
+<div class="container-fluid p-0 customer-detail-wrap">
 
     <!-- ====================================================== -->
     <!-- PAGE HEADER -->
@@ -126,7 +112,12 @@
         <div class="col-md-6">
             <nav aria-label="breadcrumb">
                 <ol class="breadcrumb mb-1">
+                    <li class="breadcrumb-item"><a href="{% url 'customers:dashboard_home' %}" class="text-decoration-none">Home</a></li>
+                    {% if '*' in permissions or 'customer.view_all' in permissions %}
                     <li class="breadcrumb-item"><a href="{% url 'customers:data' %}" class="text-decoration-none">Customers</a></li>
+                    {% else %}
+                    <li class="breadcrumb-item"><a href="{% url 'customers:salesperson_customers' %}" class="text-decoration-none">Customers</a></li>
+                    {% endif %}
                     <li class="breadcrumb-item active">{{ customer.name }}</li>
                 </ol>
             </nav>
@@ -136,16 +127,21 @@
             </h2>
         </div>
         <div class="col-md-6 text-md-end mt-3 mt-md-0">
-            <div class="btn-group shadow-sm">
-                <a href="{% url 'customers:customerpaymentstatus' customer.id %}" class="btn btn-white border">
-                    <i class="bi bi-cash-stack me-2 text-primary"></i>Payment Dashboard
+            <div class="d-inline-flex flex-wrap gap-2 justify-content-md-end">
+                <a href="javascript:history.back()" class="btn btn-light border shadow-sm">
+                    <i class="bi bi-arrow-left me-1"></i>Back
                 </a>
-                <a href="{% url 'customers:customer_edit' customer.id %}" class="btn btn-white border">
-                    <i class="bi bi-pencil me-2 text-warning"></i>Edit
-                </a>
-                <a href="/voucher/customer/{{ customer.id }}/items/" class="btn btn-primary">
-                    <i class="bi bi-cart4 me-2"></i>Purchase History
-                </a>
+                <div class="btn-group shadow-sm">
+                    <a href="{% url 'customers:customerpaymentstatus' customer.id %}" class="btn btn-white border">
+                        <i class="bi bi-cash-stack me-2 text-primary"></i>Payment Dashboard
+                    </a>
+                    <a href="{% url 'customers:customer_edit' customer.id %}" class="btn btn-white border">
+                        <i class="bi bi-pencil me-2 text-warning"></i>Edit
+                    </a>
+                    <a href="{% url 'customer_item_purchases' customer.id %}" class="btn btn-primary">
+                        <i class="bi bi-cart4 me-2"></i>Purchase History
+                    </a>
+                </div>
             </div>
         </div>
     </div>
@@ -418,8 +414,4 @@
     </div>
 
 </div>
-
-<!-- Bootstrap 5 JS Bundle -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+{% endblock %}
