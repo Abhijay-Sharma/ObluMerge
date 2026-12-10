@@ -1192,11 +1192,13 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 
 @receiver(post_save, sender=Employee)
-def auto_create_leave_bank_row(sender, instance, created, **kwargs):
+def auto_create_leave_bank_row(sender, instance, created,raw=False, **kwargs):
     """
     When a new Employee is saved, this automatically creates
     a row in EmployeeLeaveBalance with 0.0 values.
     """
+    if raw:
+        return
     if created:
         EmployeeLeaveBalance.objects.get_or_create(e_name=instance)
         EmployeeLeaveBalanceLive.objects.get_or_create(e_name=instance)
@@ -1216,7 +1218,7 @@ from datetime import timedelta
 from . import leave_logic as lv
 
 @receiver(post_save, sender=LeaveApplication)
-def sync_leave_and_attendance_on_approval(sender, instance, created, **kwargs):
+def sync_leave_and_attendance_on_approval(sender, instance, created,raw=False, **kwargs):
     """
     1. Deducts leave from bank using Priority Logic (CL -> EL fallback).
     2. Automatically creates AttendanceRecord entries as 'ON_LEAVE'.
@@ -1224,6 +1226,8 @@ def sync_leave_and_attendance_on_approval(sender, instance, created, **kwargs):
     # If the application was created by the auto-approval engine,
     # auto_convert_absent_to_leaves() has ALREADY deducted the exact balance.
     """
+    if raw:
+        return
     if 'auto-approved' in str(instance.reason).lower():
         return
     if instance.status == LeaveApplication.Status.APPROVED:
@@ -1337,18 +1341,24 @@ class EmployeeLeaveBalanceLive(models.Model):
     def __str__(self):
         return f"Live Balance for {self.e_name.full_name}"
 @receiver(post_save, sender=Employee)
-def auto_create_leave_rows(sender, instance, created, **kwargs):
+def auto_create_leave_rows(sender, instance, created,raw=False, **kwargs):
     """Creates a row in both Bank and Live Balance when a new Employee is created."""
+    if raw:
+        return
     if created:
         EmployeeLeaveBalance.objects.get_or_create(e_name=instance)
         EmployeeLeaveBalanceLive.objects.get_or_create(e_name=instance)
 
 # --- THE SYNC SIGNAL (Bank -> Balance) ---
 @receiver(post_save, sender=EmployeeLeaveBalance)
-def sync_bank_assignment_to_live_balance(sender, instance, created, **kwargs):
+def sync_bank_assignment_to_live_balance(sender, instance, created, raw=False, **kwargs):
     """
     This handles your requirement: 'if i increase manually leave in leave bank to yha b wo increase ho jaegi'
     """
+
+    if raw:
+        return
+
     live, _ = EmployeeLeaveBalanceLive.objects.get_or_create(e_name=instance.e_name)
 
     live.casual_leave = instance.casual_leave
