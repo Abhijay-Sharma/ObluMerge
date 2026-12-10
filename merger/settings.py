@@ -115,9 +115,9 @@ WSGI_APPLICATION = 'merger.wsgi.application'
 DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv["PG_NAME"],
-            "USER": os.getenv["PG_USER"],
-            "PASSWORD": os.getenv["PG_PASSWORD"],
+            "NAME": os.getenv("PG_NAME"),
+            "USER": os.getenv("PG_USER"),
+            "PASSWORD": os.getenv("PG_PASSWORD"),
             "HOST": os.getenv("PG_HOST", "127.0.0.1").strip(),
             "PORT": 5432,
         }
