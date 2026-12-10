@@ -102,12 +102,26 @@ WSGI_APPLICATION = 'merger.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+# commenting old database sqlite settings
+
+# DATABASES = {
+#     'default': {
+#         'ENGINE': 'django.db.backends.sqlite3',
+#         'NAME': BASE_DIR / 'db.sqlite3',
+#     }
+# }
+
+
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv["PG_NAME"],
+            "USER": os.getenv["PG_USER"],
+            "PASSWORD": os.getenv["PG_PASSWORD"],
+            "HOST": os.getenv("PG_HOST", "127.0.0.1").strip(),
+            "PORT": 5432,
+        }
     }
-}
 
 
 # Password validation
