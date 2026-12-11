@@ -11,9 +11,9 @@
     box-sizing: border-box;
 }
         @page { size: A4 portrait; margin: 10mm; }
-        body { font-family: 'Arial', sans-serif; font-size: 12px; color: #000; margin: 0; padding: 0; }
+        body { font-family: Arial, Helvetica, sans-serif; font-size: 12px; color: #000; margin: 0; padding: 0; background: #f4f6f8; }
         .wrapper { width: 100%; }
-        .page { padding: 10px 14px; page-break-after: always; position: relative; }
+        .page { max-width: 900px; margin: 16px auto; background: #fff; padding: 24px 28px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); page-break-after: always; position: relative; }
         .page:last-child { page-break-after: auto; }
 
         /* ================= GLOBAL ================= */
@@ -22,6 +22,7 @@
         .bold { font-weight: bold; }
         .center { text-align: center; }
         .right { text-align: right; }
+        .nowrap { white-space: nowrap; }
 
         /* ================= HEADER ================= */
         .header-top { display: grid; grid-template-columns: 120px 1fr auto; column-gap: 14px; align-items: center; }
@@ -43,34 +44,54 @@
         .info-content { line-height: 1.5; font-size: 11.5px; font-weight: bold; }
 
         /* ================= ITEM TABLE ================= */
+        .table-responsive-wrap { width: 100%; overflow-x: auto; }
         .item-table {
             width: 100%;
             border: 1.5px solid #000;
             margin-top: 10px;
-            table-layout: fixed; /* <--- Keeps columns from expanding beyond 100% */
+            table-layout: auto;
         }
-        .item-table thead th { background: #0b78a8; color: #fff; text-align: center; border: 1px solid #000; font-size: 11px; }
-        .item-table tbody td { border: 1px solid #999; font-size: 11px; border-left: 1px solid #000;}
-        .item-name { text-align: left; padding-left: 8px; }
+        .item-table thead th {
+            background: #0b78a8;
+            color: #fff;
+            text-align: center;
+            border: 1px solid #000;
+            font-size: 10.5px;
+            padding: 6px 5px;
+            white-space: nowrap;
+            vertical-align: middle;
+        }
+        .item-table tbody td {
+            border: 1px solid #999;
+            border-left: 1px solid #000;
+            border-right: 1px solid #000;
+            font-size: 10.5px;
+            padding: 5px 6px;
+            vertical-align: middle;
+        }
+        .item-name { text-align: left; padding-left: 8px; white-space: normal; word-break: break-word; min-width: 150px; }
 
         /* ================= TOTALS ================= */
         .totals-wrapper {
-            margin-top: -2px;
+            margin-top: -1.5px;
             display: flex;
             justify-content: flex-end;
             width: 100%;
+            page-break-inside: avoid;
+            break-inside: avoid;
         }
         .totals-table {
-            width: 320px;
-            max-width: 55%;
+            width: auto;
+            min-width: 280px;
             border: 1.5px solid #000;
             border-top: none;
-            table-layout: fixed;
+            table-layout: auto;
             margin-right: 0;
         }
-        .totals-table td { border-bottom: 1px solid #999; padding: 5px 10px; }
-        .totals-table td:last-child { border-left: 1px solid #000; text-align: right; width: 120px; }
-        .totals-highlight { background: #0b78a8; color: #fff; font-weight: bold; }
+        .totals-table td { border-bottom: 1px solid #999; padding: 5px 10px; font-size: 11px; white-space: nowrap; }
+        .totals-table td:first-child { text-align: right; font-weight: bold; }
+        .totals-table td:last-child { border-left: 1.5px solid #000; text-align: right; min-width: 115px; }
+        .totals-highlight td { background: #0b78a8; color: #fff; font-weight: bold; border-bottom: none; }
 
         /* ================= TERMS & BANK ================= */
         .terms-section { margin-top: 20px; }
@@ -193,28 +214,10 @@
                 justify-content: center;
             }
 
-/* ✅ Correct code: zero extra padding because @page already has margins */
-        .page {
-            page-break-after: always !important;
-            break-after: page !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
-            border: none !important;
-            box-shadow: none !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            width: 100% !important;
-            max-width: 100% !important;
-            box-sizing: border-box !important;
-            overflow: hidden !important;
-        }
-
-        .page:last-child {
-            page-break-after: auto !important;
-            break-after: auto !important;
-        }
-            .table-custom {
-                min-width: 580px;
+            .page {
+                margin: 10px 0 !important;
+                padding: 14px !important;
+                max-width: 100% !important;
             }
 
             .info-grid {
@@ -223,13 +226,12 @@
             }
 
             .header-top {
-                flex-direction: column;
-                align-items: flex-start;
+                grid-template-columns: 1fr;
                 gap: 12px;
             }
 
             .qr-box {
-                align-self: flex-start;
+                justify-content: flex-start;
             }
         }
 
@@ -239,6 +241,7 @@
                 background: #fff !important;
                 padding: 0 !important;
                 margin: 0 !important;
+                font-size: 11px;
             }
 
             .no-print,
@@ -257,15 +260,47 @@
 
             .page {
                 page-break-after: always;
+                break-after: page;
                 border: none !important;
                 box-shadow: none !important;
                 margin: 0 !important;
-                padding: 12mm 15mm !important;
+                padding: 0 !important;
                 width: 100% !important;
+                max-width: 100% !important;
             }
 
             .page:last-child {
                 page-break-after: auto;
+                break-after: auto;
+            }
+
+            .table-responsive-wrap {
+                overflow: visible !important;
+            }
+
+            .item-table thead {
+                display: table-header-group;
+            }
+
+            .item-table tr {
+                page-break-inside: avoid;
+                break-inside: avoid;
+            }
+
+            .item-table thead th,
+            .item-table tbody td {
+                padding: 4px 5px !important;
+                font-size: 10px !important;
+            }
+
+            .totals-table td {
+                padding: 4px 8px !important;
+                font-size: 10.5px !important;
+            }
+
+            .totals-highlight td {
+                background: #0b78a8 !important;
+                color: #fff !important;
             }
         }
     </style>
@@ -296,6 +331,7 @@
     <div class="page">
         <div class="header-top">
             <img src="https://oblu-static-media.s3.ap-south-1.amazonaws.com/vector_panda_logo.png" class="logo">
+
             <div class="company-info">
                <b>OBLU HEALTHCARE LLP</b><br>
                 3RD FLOOR, PLOT NO 6, BLK G-1, LAWRANCE ROAD INDUSTRIAL AREA,<br>
@@ -307,6 +343,7 @@
                 PAN : AAIFO0279M<br>
                 State : 07-Delhi
             </div>
+
             <div class="qr-box">
                 <div class="qr-row">
                     <div class="qr-item"><img src="https://oblu-static-media.s3.ap-south-1.amazonaws.com/insta_qr.png" class="qr-img"><div class="qr-text"><i class="fa-brands fa-instagram"></i> IG</div></div>
@@ -362,49 +399,50 @@
             </div>
         </div>
 
+        <div class="table-responsive-wrap">
         <table class="item-table">
-
-    <thead>
-        <tr>
-            <th style="width: 4%;">#</th>
-            <th class="item-name" style="width: 31%;">Item Name</th>
-            <th style="width: 9%;">HSN</th>
-            <th style="width: 5%;">Qty</th>
-            <th style="width: 11%;">Rate (Inc.)</th>
-            <th style="width: 11%;">Rate (Exc.)</th>
-            <th style="width: 11%;">Taxable</th>
-            <th style="width: 5%;">GST%</th>
-            <th style="width: 13%;">Amount</th>
-        </tr>
-    </thead>
+            <thead>
+                <tr>
+                    <th style="width: 28px;">#</th>
+                    <th class="item-name">Item Name</th>
+                    <th>HSN</th>
+                    <th>Qty</th>
+                    <th class="right">Rate<br>(Inc.)</th>
+                    <th class="right">Rate<br>(Exc.)</th>
+                    <th class="right">Taxable</th>
+                    <th>GST%</th>
+                    <th class="right">Amount</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for row in recalculated_items %}
                 <tr>
-                    <td class="center">{{ forloop.counter }}</td>
+                    <td class="center nowrap">{{ forloop.counter }}</td>
                     <td class="item-name">{{ row.item.product.name }}</td>
-                    <td class="center">{{ row.item.hsn|default:"-" }}</td>
-                    <td class="center">{{ row.item.quantity }}</td>
-                    <td class="right">₹{{ row.unit_price_incl|floatformat:2 }}</td>
-                    <td class="right">₹{{ row.unit_price_excl|floatformat:2 }}</td>
-                    <td class="right">₹{{ row.taxable_value|floatformat:2 }}</td>
-                    <td class="center">{{ row.gst_rate }}%</td>
-                    <td class="right">₹{{ row.amount_incl|floatformat:2 }}</td>
+                    <td class="center nowrap">{{ row.item.hsn|default:"-" }}</td>
+                    <td class="center bold nowrap">{{ row.item.quantity }}</td>
+                    <td class="right nowrap">₹{{ row.unit_price_incl|floatformat:2 }}</td>
+                    <td class="right nowrap">₹{{ row.unit_price_excl|floatformat:2 }}</td>
+                    <td class="right nowrap">₹{{ row.taxable_value|floatformat:2 }}</td>
+                    <td class="center nowrap">{{ row.gst_rate }}%</td>
+                    <td class="right bold nowrap">₹{{ row.amount_incl|floatformat:2 }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
+        </div>
 
         <div class="totals-wrapper">
             <table class="totals-table">
-                <tr><td class="bold">Sub Total</td><td>₹{{ recalculated_subtotal|floatformat:2 }}</td></tr>
-                <tr><td class="bold">Courier Charges</td><td>₹{{ courier_charge|floatformat:2 }}</td></tr>
+                <tr><td>Sub Total</td><td>₹{{ recalculated_subtotal|floatformat:2 }}</td></tr>
+                <tr><td>Courier Charges</td><td>₹{{ courier_charge|floatformat:2 }}</td></tr>
                 {% if quotation.is_intra_state %}
                 <tr><td>CGST</td><td>₹{{ cgst|floatformat:2 }}</td></tr>
                 <tr><td>SGST</td><td>₹{{ sgst|floatformat:2 }}</td></tr>
                 {% else %}
                 <tr><td>IGST</td><td>₹{{ igst|floatformat:2 }}</td></tr>
                 {% endif %}
-                <tr class="totals-highlight"><td class="bold">Grand Total</td><td>₹{{ grand_total|floatformat:2 }}</td></tr>
+                <tr class="totals-highlight"><td>Grand Total</td><td>₹{{ grand_total|floatformat:2 }}</td></tr>
             </table>
         </div>
 
@@ -413,9 +451,7 @@
             INR {{ Amount_in_words }}
         </div>
 
-        <<div class="footer-note" style="margin-top: 15px; border-top: 1px solid #eee; padding-top: 8px;">
-    Page 1 of 2 - Terms & Conditions on Next Page
-</div> class="footer-note" style="margin-top: 40px; border-top: 1px solid #eee; padding-top: 10px;">
+        <div class="footer-note" style="margin-top: 25px; border-top: 1px solid #eee; padding-top: 8px;">
             Page 1 of 2 - Terms & Conditions on Next Page
         </div>
     </div>
