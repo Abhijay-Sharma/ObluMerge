@@ -55,6 +55,8 @@ from .forms import ProformaInvoiceForm, ProformaItemFormSet, ProformaPriceChange
 from django.http import Http404
 from access_control.mixins import RBACViewMixin
 from access_control.services import can, scope_queryset, get_user_effective_permissions
+import re
+import urllib.parse
 
 logger = logging.getLogger(__name__)
 
@@ -850,27 +852,42 @@ class OverdueBypassListView(RBACViewMixin, ListView):
     template_name = "proforma_invoice/credit_period_overdue_bypass_list.html"
     context_object_name = "requests"
     rbac_permission = "credit.overdue"  # <-- Only Super Admin and Sales Head
+    paginate_by = 60
+
+    def get_paginate_by(self, queryset):
+        per_page = self.request.GET.get("per_page")
+        if per_page and per_page.isdigit():
+            val = int(per_page)
+            if 60 <= val <= 80:
+                return val
+        return self.paginate_by
 
     def get_queryset(self):
         qs = CreditPeriodOverdueByPassRequest.objects.select_related(
-            'customer', 'proforma_invoice', 'requested_by'
+            'customer', 'proforma_invoice', 'requested_by', 'approved_by'
         ).order_by('-created_at')
-
         # Automatically scopes requests (Super Admin / Sales Head see all)
         return scope_queryset(self.request.user, "credit.overdue", qs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        from decimal import Decimal
         from customer_dashboard.models import CustomerVoucherStatus
 
         for req in context['requests']:
-            req.overdue_history = CustomerVoucherStatus.objects.filter(
+            history = CustomerVoucherStatus.objects.filter(
                 customer=req.customer,
                 is_credit_period_crossed=True
             ).filter(
                 Q(is_unpaid=True) | Q(is_partially_paid=True)
             ).select_related('voucher').order_by('-voucher_date')
 
+            req.overdue_history = history
+            req.total_overdue_amount = sum(
+                (v.unpaid_amount or Decimal("0.00")) for v in history
+            )
+
+        context["current_per_page"] = self.get_paginate_by(self.object_list)
         return context
 
 
@@ -880,6 +897,7 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
     def post(self, request, pk):
         bypass_req = get_object_or_404(CreditPeriodOverdueByPassRequest, pk=pk)
         decision = request.POST.get('decision')
+        pi = bypass_req.proforma_invoice
 
         if decision == 'yes':
             bypass_req.status = 'approved'
@@ -888,7 +906,7 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
             status_label = "APPROVED ✅"
 
             # Unlock the Proforma Invoice if this was the only blocker
-            pi = bypass_req.proforma_invoice
+            # pi = bypass_req.proforma_invoice
             has_pending_stock = pi.stock_requests.filter(status="pending").exists()
             has_pending_price = pi.price_requests.filter(status="pending").exists()
             if not has_pending_stock and not has_pending_price:
@@ -896,7 +914,11 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
                 pi.save()
         else:
             bypass_req.status = 'rejected'
+            bypass_req.approved_by = request.user
+            bypass_req.reviewed_at = timezone.now()
             status_label = "REJECTED ❌"
+            pi.is_price_altered = True
+            pi.save()
 
         bypass_req.save()
 
@@ -919,7 +941,16 @@ class ApproveOverdueBypassView(RBACViewMixin, View):
             logger.error(f"Credit Status Email Error: {e}")
 
         messages.success(request, f"Request processed: {status_label}")
-        return redirect('overdue_bypass_list')
+        from urllib.parse import urlencode
+        params = {"reviewed": bypass_req.pk}
+        page = request.POST.get("page", "").strip()
+        per_page = request.POST.get("per_page", "").strip()
+        if page.isdigit():
+            params["page"] = page
+        if per_page.isdigit():
+            params["per_page"] = per_page
+        list_url = reverse('overdue_bypass_list')
+        return redirect(f"{list_url}?{urlencode(params)}#req-{bypass_req.pk}")
 
 # --- Custom Access Mixin ---
 class AccountantRequiredMixin(UserPassesTestMixin):
