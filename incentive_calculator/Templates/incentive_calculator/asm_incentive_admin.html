@@ -385,37 +385,37 @@
             <!-- CARD 1: READY TO PAY -->
             <div class="card summary-card" style="min-height: 120px; border-top: 3px solid var(--accent-green);">
                 <div>
-                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Ready to Pay</span>
-                    <h2 style="color: var(--accent-green); font-size: 28px; margin: 8px 0 4px;">₹{{ payout_ready|floatformat:2 }}</h2>
+                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Ready to Pay (Net)</span>
+                    <h2 style="color: var(--accent-green); font-size: 28px; margin: 8px 0 4px;">₹{{ payout_ready_net|floatformat:2 }}</h2>
                 </div>
-                <div class="text-muted" style="font-size: 11.5px;">Need to pay this amount to the salesperson</div>
+                <div class="text-muted" style="font-size: 11.5px;">Gross ₹{{ payout_ready|floatformat:2 }} &middot; Tax <span style="color:var(--accent-red);">-₹{{ payout_ready_tax|floatformat:2 }}</span></div>
             </div>
 
             <!-- CARD 1B: ALREADY PAID -->
             <div class="card summary-card" style="min-height: 120px; border-top: 3px solid #38bdf8;">
                 <div>
-                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Already Paid</span>
-                    <h2 style="color: #38bdf8; font-size: 28px; margin: 8px 0 4px;">₹{{ already_paid|floatformat:2 }}</h2>
+                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Already Paid (Net)</span>
+                    <h2 style="color: #38bdf8; font-size: 28px; margin: 8px 0 4px;">₹{{ already_paid_net|floatformat:2 }}</h2>
                 </div>
-                <div class="text-muted" style="font-size: 11.5px;">Paid in this time period</div>
+                <div class="text-muted" style="font-size: 11.5px;">Gross ₹{{ already_paid|floatformat:2 }} &middot; Tax <span style="color:var(--accent-red);">-₹{{ already_paid_tax|floatformat:2 }}</span></div>
             </div>
 
             <!-- CARD 2: WAITING CUSTOMER PAY -->
             <div class="card summary-card" style="min-height: 120px; border-top: 3px solid var(--accent-orange);">
                 <div>
-                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Waiting for Customer Payment</span>
-                    <h2 style="color: var(--accent-orange); font-size: 28px; margin: 8px 0 4px;">₹{{ current_month_pending|floatformat:2 }}</h2>
+                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Waiting for Customer Payment (Net)</span>
+                    <h2 style="color: var(--accent-orange); font-size: 28px; margin: 8px 0 4px;">₹{{ current_month_pending_net|floatformat:2 }}</h2>
                 </div>
-                <div class="text-muted" style="font-size: 11.5px;">Will be ready once customer pays the bill</div>
+                <div class="text-muted" style="font-size: 11.5px;">Gross ₹{{ current_month_pending|floatformat:2 }} &middot; Tax <span style="color:var(--accent-red);">-₹{{ current_month_pending_tax|floatformat:2 }}</span></div>
             </div>
 
             <!-- CARD 3: TOTAL TIME PERIOD POTENTIAL -->
             <div class="card summary-card" style="min-height: 120px; border-top: 3px solid #38bdf8;">
                 <div>
-                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Time Period Potential</span>
-                    <h2 style="font-size: 28px; margin: 8px 0 4px;">₹{{ grand_potential|floatformat:2 }}</h2>
+                    <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Time Period Potential (Net)</span>
+                    <h2 style="font-size: 28px; margin: 8px 0 4px;">₹{{ grand_potential_net|floatformat:2 }}</h2>
                 </div>
-                <div class="text-muted" style="font-size: 11.5px;">Ready to Pay + Waiting for Customer</div>
+                <div class="text-muted" style="font-size: 11.5px;">Gross ₹{{ grand_potential|floatformat:2 }} &middot; Tax <span style="color:var(--accent-red);">-₹{{ grand_potential_tax|floatformat:2 }}</span></div>
             </div>
 
             <!-- CARD 4: TOTAL SALES -->
@@ -454,8 +454,9 @@
             <!-- CARD 6: PREVIOUS MONTHS UNPAID -->
             <div class="card summary-card" style="min-height: 120px; border-top: 3px solid var(--accent-red);">
                 <div>
-                    <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent-red);">Previous Months Unpaid</span>
-                    <h2 style="color: var(--accent-red); font-size: 28px; margin: 8px 0 4px;">₹{{ total_arrears|floatformat:0 }}</h2>
+                    <span style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent-red);">Previous Months Unpaid (Net)</span>
+                    <h2 style="color: var(--accent-red); font-size: 28px; margin: 8px 0 4px;">₹{{ total_arrears_net|floatformat:2 }}</h2>
+                    <div class="text-muted" style="font-size: 11.5px;">Gross ₹{{ total_arrears|floatformat:2 }}</div>
                 </div>
                 <div style="margin-top: 8px; border-top: 1px solid var(--border-color); padding-top: 8px;">
                     {% if arrears_list %}
@@ -466,7 +467,7 @@
                         </summary>
                         <div style="margin-top: 8px; max-height: 140px; overflow-y: auto;">
                             {% for item in arrears_list %}
-                            <div class="arrears-item"><span>{{ item.month }}</span><b style="color: var(--accent-red);">₹{{ item.amount|floatformat:0 }}</b></div>
+                            <div class="arrears-item"><span>{{ item.month }}</span><span><b style="color: var(--accent-red);">₹{{ item.net_amount|floatformat:0 }}</b> <small class="text-muted">(G: ₹{{ item.amount|floatformat:0 }})</small></span></div>
                             {% endfor %}
                         </div>
                     </details>
@@ -537,7 +538,10 @@
                             <th>Product Name</th>
                             <th>Paid Qty</th>
                             <th>Applied Rate</th>
-                            <th style="text-align: right;">Total Incentive</th>
+                            <th>Tax %</th>
+                            <th style="text-align: right;">Gross Incentive</th>
+                            <th style="text-align: right;">Tax Deducted</th>
+                            <th style="text-align: right;">Net Incentive</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -547,12 +551,25 @@
                                     data.multiplier|floatformat:0 }} Multiplier</small>{% endif %}</td>
                             <td>{{ data.paid_qty|floatformat:2 }}</td>
                             <td class="product-green">₹{{ data.rate|floatformat:2 }}</td>
+                            <td>{{ data.tax_rate|floatformat:0 }}%</td>
+                            <td style="text-align: right;">₹{{ data.incentive|floatformat:2 }}</td>
+                            <td style="text-align: right; color: var(--accent-red);">-₹{{ data.tax_deducted|floatformat:2 }}</td>
                             <td
                                 style="text-align: right; color: var(--accent-green); font-weight:bold; font-size:1.1em;">
-                                ₹{{ data.incentive|floatformat:2 }}</td>
+                                ₹{{ data.net_incentive|floatformat:2 }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
+                    {% if product_totals %}
+                    <tfoot>
+                        <tr style="border-top: 2px solid var(--border-color); font-weight: bold;">
+                            <td colspan="4">Total</td>
+                            <td style="text-align: right;">₹{{ total_breakdown_gross|floatformat:2 }}</td>
+                            <td style="text-align: right; color: var(--accent-red);">-₹{{ total_breakdown_tax|floatformat:2 }}</td>
+                            <td style="text-align: right; color: var(--accent-green); font-size: 1.1em;">₹{{ total_breakdown_net|floatformat:2 }}</td>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
                 </table>
             </div>
         </div>
