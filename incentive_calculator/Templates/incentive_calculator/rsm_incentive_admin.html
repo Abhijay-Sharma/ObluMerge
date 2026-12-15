@@ -72,6 +72,65 @@
             .table-responsive { max-height: 60vh; }
             thead th, td { padding: 9px 10px; font-size: 12px; }
         }
+        @media print {
+            @page { size: landscape; margin: 10mm; }
+            * {
+                color: #000 !important;
+                background-color: transparent !important;
+                box-shadow: none !important;
+                text-shadow: none !important;
+                -webkit-print-color-adjust: economy !important;
+                print-color-adjust: economy !important;
+            }
+            body, body.dark {
+                background: #fff !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .container { max-width: 100% !important; }
+            .no-print, .oblu-menu-btn, .theme-toggle, #themeBtn, .oblu-presets, .filter-form,
+            #rsmAdminFilterForm, button.badge, .card:has(.filter-form),
+            div[style*="rgba(0,255,153,0.03)"], a.badge {
+                display: none !important;
+            }
+            span.badge {
+                border: 1px solid #334155 !important;
+                background: #fff !important;
+            }
+            .card {
+                background: #fff !important;
+                color: #111 !important;
+                border: 1px solid #cbd5e1 !important;
+                box-shadow: none !important;
+                padding: 12px !important;
+                margin-bottom: 12px !important;
+            }
+            .summary-grid {
+                grid-template-columns: repeat(3, 1fr) !important;
+                gap: 10px !important;
+            }
+            .summary-card { min-height: auto !important; break-inside: avoid; }
+            .summary-card h2 { font-size: 18px !important; color: #111 !important; }
+            .text-muted, small { color: #334155 !important; }
+            .table-responsive, div[style*="max-height"] {
+                max-height: none !important;
+                overflow: visible !important;
+            }
+            table { min-width: 0 !important; width: 100% !important; }
+            thead { display: table-header-group; }
+            thead th {
+                position: static !important;
+                background: #f1f5f9 !important;
+                border-bottom: 1.5px solid #475569 !important;
+            }
+            tr { break-inside: avoid; page-break-inside: avoid; }
+            thead th, td {
+                padding: 5px 7px !important;
+                font-size: 10.5px !important;
+                border-bottom: 1px solid #cbd5e1 !important;
+            }
+            a { text-decoration: none !important; }
+        }
     </style>
 </head>
 <body class="dark">

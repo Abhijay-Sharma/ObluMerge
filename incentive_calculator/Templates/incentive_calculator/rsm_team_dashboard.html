@@ -352,6 +352,60 @@
                 font-size: 12.5px;
             }
         }
+        @media print {
+            @page { size: landscape; margin: 10mm; }
+            * {
+                color: #000 !important;
+                background-color: transparent !important;
+                box-shadow: none !important;
+                text-shadow: none !important;
+                -webkit-print-color-adjust: economy !important;
+                print-color-adjust: economy !important;
+            }
+            body {
+                background: #fff !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            .container { max-width: 100% !important; }
+            .no-print, .oblu-menu-btn, .theme-toggle, #theme-toggle, #themeBtn,
+            .oblu-presets, .filter-form, .btn-theme, button[type="submit"], form,
+            .card:has(.filter-form), .card:has(select[name="rsm"]) {
+                display: none !important;
+            }
+            .card, .kpi-card, .asm-card, .stat-box {
+                background: #fff !important;
+                border: 1px solid #64748b !important;
+            }
+            .kpi-card, .stat-box { break-inside: avoid; }
+            .asm-header {
+                background: #f1f5f9 !important;
+                border-bottom: 1.5px solid #475569 !important;
+            }
+            .badge, span.badge, .cat-pill, .pill {
+                background: #fff !important;
+                border: 1px solid #334155 !important;
+            }
+            .text-muted, small { color: #334155 !important; }
+            .table-responsive, .table-container, div[style*="max-height"] {
+                max-height: none !important;
+                overflow: visible !important;
+            }
+            table { min-width: 0 !important; width: 100% !important; }
+            thead { display: table-header-group; }
+            thead th {
+                position: static !important;
+                background: #f1f5f9 !important;
+                border-bottom: 1.5px solid #475569 !important;
+            }
+            tr { break-inside: avoid; page-break-inside: avoid; }
+            thead th, td {
+                padding: 5px 7px !important;
+                font-size: 10.5px !important;
+                border-bottom: 1px solid #cbd5e1 !important;
+            }
+            a { text-decoration: none !important; }
+        }
     </style>
 </head>
 
