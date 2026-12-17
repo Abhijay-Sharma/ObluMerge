@@ -1,0 +1,198 @@
+{% extends "customers/base.html" %}
+{% block title %}{{ customer.name }} | Ledger Account{% endblock %}
+
+{% block extra_css %}
+<style>
+    .ledger-toolbar {
+        max-width: 900px;
+        margin: 0 auto 16px auto;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: end;
+        gap: 12px;
+    }
+    .ledger-sheet {
+        max-width: 900px;
+        margin: 0 auto 40px auto;
+        background: #ffffff;
+        padding: 36px 40px;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+        font-family: Arial, Helvetica, sans-serif;
+        color: #000000;
+        font-size: 13px;
+    }
+    .ledger-company {
+        text-align: center;
+        line-height: 1.4;
+        margin-bottom: 14px;
+    }
+    .ledger-company h5 {
+        font-weight: 700;
+        font-size: 15px;
+        margin-bottom: 2px;
+    }
+    .ledger-party {
+        text-align: center;
+        line-height: 1.4;
+        margin-bottom: 14px;
+    }
+    .ledger-party h6 {
+        font-weight: 700;
+        font-size: 14px;
+        margin-bottom: 2px;
+    }
+    .ledger-period {
+        text-align: center;
+        font-size: 12px;
+        margin-bottom: 10px;
+    }
+    .tally-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+    }
+    .tally-table thead th {
+        border-top: 1.5px solid #000;
+        border-bottom: 1.5px solid #000;
+        padding: 5px 6px;
+        font-weight: 400;
+        color: #000;
+    }
+    .tally-table thead th.num {
+        font-weight: 700;
+        text-align: right;
+    }
+    .tally-table tbody td {
+        padding: 3px 6px;
+        vertical-align: top;
+    }
+    .tally-table .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+    .tally-table .date-col {
+        text-align: right;
+        white-space: nowrap;
+        width: 85px;
+    }
+    .tally-subtotal td.num {
+        border-top: 1px solid #000;
+        padding-top: 5px;
+    }
+    .tally-grandtotal td.num {
+        border-top: 1px solid #000;
+        border-bottom: 2px solid #000;
+        font-weight: 700;
+        padding: 4px 6px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ledger-toolbar">
+    <div class="d-flex gap-2 align-items-end flex-wrap">
+        <a href="{% url 'customers:customer_detail' customer.id %}" class="btn btn-light border">
+            <i class="bi bi-arrow-left me-1"></i>Back
+        </a>
+        <form method="get" class="d-flex gap-2 align-items-end flex-wrap">
+            <div>
+                <label class="form-label small mb-1 text-muted">From Date</label>
+                <input type="date" name="start_date" value="{{ start_date }}" class="form-control form-control-sm">
+            </div>
+            <div>
+                <label class="form-label small mb-1 text-muted">To Date</label>
+                <input type="date" name="end_date" value="{{ end_date }}" class="form-control form-control-sm">
+            </div>
+            <button type="submit" class="btn btn-dark btn-sm px-3">Filter</button>
+            {% if start_date or end_date %}
+            <a href="{% url 'customers:customer_ledger' customer.id %}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            {% endif %}
+        </form>
+    </div>
+
+    <a href="{% url 'customers:customer_ledger_pdf' customer.id %}?start_date={{ start_date }}&end_date={{ end_date }}"
+       class="btn btn-primary">
+        <i class="bi bi-download me-2"></i>Download PDF
+    </a>
+</div>
+
+<div class="ledger-sheet">
+    <div class="ledger-company">
+        <h5>OBLU HEALTHCARE LLP</h5>
+        <div>3RD FLOOR, PLOT NO 6, BLK G-1,</div>
+        <div>LAWRANCE ROAD INDUSTRIAL AREA, New</div>
+        <div>Delhi, West Delhi, Delhi, 110035</div>
+        <div>MD42 REG-RMD/DCD/26Z0-6552/5797</div>
+        <div>IEC NUMBER: AAIFO0279M</div>
+        <div>E-Mail : sales@obluhc.com</div>
+    </div>
+
+    <div class="ledger-party">
+        <h6>{{ customer.name }}</h6>
+        <div>Ledger Account</div>
+        <div>
+            {{ customer.address }}
+            {% if customer.state and customer.state not in customer.address %}, {{ customer.state }}{% endif %}
+            {% if customer.pincode and customer.pincode not in customer.address %} , Pin Code- {{ customer.pincode }}{% endif %}
+        </div>
+        {% if customer.phone %}<div>Contact : {{ customer.phone }}</div>{% endif %}
+    </div>
+
+    <div class="ledger-period">{{ period_label }}</div>
+
+    <table class="tally-table">
+        <thead>
+            <tr>
+                <th class="date-col">Date</th>
+                <th>Particulars</th>
+                <th>Vch Type</th>
+                <th class="num">Vch No.</th>
+                <th class="num">Debit</th>
+                <th class="num">Credit</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in entries %}
+            <tr>
+                <td class="date-col">{{ row.date_str }}</td>
+                <td>{{ row.prefix }} &nbsp; <strong>{{ row.particulars }}</strong></td>
+                <td><strong>{{ row.vch_type }}</strong></td>
+                <td class="num">{{ row.vch_no }}</td>
+                <td class="num">{{ row.debit_str }}</td>
+                <td class="num">{{ row.credit_str }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="6" class="text-center py-4 text-muted">No ledger transactions found for this period.</td>
+            </tr>
+            {% endfor %}
+
+            <tr class="tally-subtotal">
+                <td colspan="4"></td>
+                <td class="num">{{ subtotal_debit_str }}</td>
+                <td class="num">{{ subtotal_credit_str }}</td>
+            </tr>
+
+            {% if closing_row %}
+            <tr>
+                <td></td>
+                <td>{{ closing_row.prefix }} &nbsp;&nbsp;&nbsp; <strong>{{ closing_row.label }}</strong></td>
+                <td></td>
+                <td></td>
+                <td class="num">{{ closing_row.debit_str }}</td>
+                <td class="num">{{ closing_row.credit_str }}</td>
+            </tr>
+            {% endif %}
+
+            <tr class="tally-grandtotal">
+                <td colspan="4"></td>
+                <td class="num">{{ grand_total_str }}</td>
+                <td class="num">{{ grand_total_str }}</td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+{% endblock %}

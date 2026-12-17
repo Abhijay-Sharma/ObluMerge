@@ -56,7 +56,11 @@ from .models import CustomerRemark, CrossSellingRemark
 from access_control.mixins import RBACViewMixin   # <-- 1. Import mixin
 from access_control.services import get_user_effective_permissions, can
 from access_control.services import scope_queryset
-
+from io import BytesIO
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.pdfgen import canvas
 
 
 class DashboardHomeView(RBACViewMixin, TemplateView):
@@ -2404,6 +2408,411 @@ class CustomerDetailView(RBACViewMixin, TemplateView):
 
         return ctx
 
+
+
+class CustomerLedgerView(RBACViewMixin, TemplateView):
+    template_name = "customers/customer_ledger.html"
+    rbac_permission = "customer.view"
+
+    @staticmethod
+    def format_indian_currency(value):
+        amt = Decimal(str(value or 0)).quantize(Decimal("0.01"))
+        sign = "-" if amt < 0 else ""
+        amt = abs(amt)
+        whole, dec = f"{amt:.2f}".split(".")
+        if len(whole) > 3:
+            last3 = whole[-3:]
+            rest = whole[:-3]
+            parts = []
+            while len(rest) > 2:
+                parts.insert(0, rest[-2:])
+                rest = rest[:-2]
+            if rest:
+                parts.insert(0, rest)
+            whole = ",".join(parts) + "," + last3
+        return f"{sign}{whole}.{dec}"
+
+    @staticmethod
+    def format_tally_date(dt):
+        return f"{dt.day}-{dt.strftime('%b-%y')}"
+
+    @staticmethod
+    def parse_date_param(val):
+        if not val:
+            return None
+        try:
+            return datetime.strptime(val, "%Y-%m-%d").date()
+        except ValueError:
+            return None
+
+    @staticmethod
+    def resolve_ledger_entry(voucher, customer_name):
+        rows = list(voucher.rows.all())
+        cust_lower = customer_name.strip().lower()
+        cust_row = next((r for r in rows if r.ledger.strip().lower() == cust_lower), None)
+        if not cust_row:
+            return None
+
+        amount = Decimal(str(cust_row.amount)).quantize(Decimal("0.01"))
+        vtype = (voucher.voucher_type or "").strip().upper()
+        other_rows = [r for r in rows if r.ledger.strip().lower() != cust_lower]
+
+        def pick_contra(prefer_keywords=()):
+            for kw in prefer_keywords:
+                for r in other_rows:
+                    if kw in r.ledger.upper():
+                        return r.ledger
+            if other_rows:
+                return max(other_rows, key=lambda r: r.amount).ledger
+            return voucher.party_name
+
+        if vtype in ("TAX INVOICE", "SALES", "DEBIT NOTE", "PAYMENT"):
+            contra = pick_contra(("SALE", "CENTRAL SALE", "BANK", "CASH"))
+            return "To", contra, amount, Decimal("0.00")
+
+        if vtype in ("RECEIPT", "CREDIT NOTE"):
+            contra = pick_contra(("BANK", "CASH", "SALE", "RETURN"))
+            return "By", contra, Decimal("0.00"), amount
+
+        if voucher.party_name.strip().lower() == cust_lower:
+            contra = pick_contra()
+            return "To", contra, amount, Decimal("0.00")
+        return "By", voucher.party_name, Decimal("0.00"), amount
+
+    @classmethod
+    def build_ledger_data(cls, customer, start_date=None, end_date=None):
+        all_vouchers = list(
+            Voucher.objects
+            .filter(rows__ledger__iexact=customer.name)
+            .distinct()
+            .prefetch_related("rows")
+            .order_by("date", "id")
+        )
+
+        opening_debit = Decimal("0.00")
+        opening_credit = Decimal("0.00")
+        entries = []
+        prev_date = None
+        total_debit = Decimal("0.00")
+        total_credit = Decimal("0.00")
+
+        period_start = start_date or (all_vouchers[0].date if all_vouchers else date.today())
+        period_end = end_date or (all_vouchers[-1].date if all_vouchers else date.today())
+
+        if start_date:
+            for v in all_vouchers:
+                if v.date < start_date:
+                    resolved = cls.resolve_ledger_entry(v, customer.name)
+                    if resolved:
+                        _, _, dr, cr = resolved
+                        opening_debit += dr
+                        opening_credit += cr
+
+            net_opening = opening_debit - opening_credit
+            if net_opening > 0:
+                entries.append({
+                    "date_str": cls.format_tally_date(start_date),
+                    "prefix": "To",
+                    "particulars": "Opening Balance",
+                    "vch_type": "",
+                    "vch_no": "",
+                    "debit": net_opening,
+                    "credit": Decimal("0.00"),
+                    "debit_str": cls.format_indian_currency(net_opening),
+                    "credit_str": "",
+                })
+                total_debit += net_opening
+                prev_date = start_date
+            elif net_opening < 0:
+                cr_open = abs(net_opening)
+                entries.append({
+                    "date_str": cls.format_tally_date(start_date),
+                    "prefix": "By",
+                    "particulars": "Opening Balance",
+                    "vch_type": "",
+                    "vch_no": "",
+                    "debit": Decimal("0.00"),
+                    "credit": cr_open,
+                    "debit_str": "",
+                    "credit_str": cls.format_indian_currency(cr_open),
+                })
+                total_credit += cr_open
+                prev_date = start_date
+
+        for v in all_vouchers:
+            if start_date and v.date < start_date:
+                continue
+            if end_date and v.date > end_date:
+                continue
+
+            resolved = cls.resolve_ledger_entry(v, customer.name)
+            if not resolved:
+                continue
+
+            prefix, particulars, dr, cr = resolved
+            date_str = "" if prev_date == v.date else cls.format_tally_date(v.date)
+            prev_date = v.date
+
+            total_debit += dr
+            total_credit += cr
+
+            entries.append({
+                "date_str": date_str,
+                "prefix": prefix,
+                "particulars": particulars,
+                "vch_type": v.voucher_type,
+                "vch_no": v.voucher_number,
+                "debit": dr,
+                "credit": cr,
+                "debit_str": cls.format_indian_currency(dr) if dr > 0 else "",
+                "credit_str": cls.format_indian_currency(cr) if cr > 0 else "",
+            })
+
+        diff = total_debit - total_credit
+        closing_row = None
+        grand_total = max(total_debit, total_credit)
+
+        if diff > 0:
+            closing_row = {
+                "prefix": "By",
+                "label": "Closing Balance",
+                "debit_str": "",
+                "credit_str": cls.format_indian_currency(diff),
+            }
+        elif diff < 0:
+            closing_row = {
+                "prefix": "To",
+                "label": "Closing Balance",
+                "debit_str": cls.format_indian_currency(abs(diff)),
+                "credit_str": "",
+            }
+
+        return {
+            "entries": entries,
+            "subtotal_debit_str": cls.format_indian_currency(total_debit),
+            "subtotal_credit_str": cls.format_indian_currency(total_credit),
+            "closing_row": closing_row,
+            "grand_total_str": cls.format_indian_currency(grand_total),
+            "period_label": f"{cls.format_tally_date(period_start)} to {cls.format_tally_date(period_end)}",
+        }
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        customer = get_object_or_404(Customer, pk=self.kwargs["pk"])
+        start_str = self.request.GET.get("start_date", "")
+        end_str = self.request.GET.get("end_date", "")
+
+        ledger_data = self.build_ledger_data(
+            customer,
+            start_date=self.parse_date_param(start_str),
+            end_date=self.parse_date_param(end_str),
+        )
+
+        ctx.update({
+            "customer": customer,
+            "start_date": start_str,
+            "end_date": end_str,
+            **ledger_data,
+        })
+        return ctx
+
+
+class CustomerLedgerPDFView(RBACViewMixin, View):
+    rbac_permission = "customer.view"
+
+    def get(self, request, pk, *args, **kwargs):
+        customer = get_object_or_404(Customer, pk=pk)
+        start_date = CustomerLedgerView.parse_date_param(request.GET.get("start_date"))
+        end_date = CustomerLedgerView.parse_date_param(request.GET.get("end_date"))
+        data = CustomerLedgerView.build_ledger_data(customer, start_date=start_date, end_date=end_date)
+
+        buffer = BytesIO()
+        c = canvas.Canvas(buffer, pagesize=A4)
+        width, height = A4
+        left_x = 12 * mm
+        right_x = width - 12 * mm
+
+        col_date_r = left_x + 19 * mm
+        col_part_prefix_x = left_x + 21 * mm
+        col_part_name_x = left_x + 28 * mm
+        col_vtype_x = left_x + 86 * mm
+        col_vno_r = left_x + 135 * mm
+        col_dr_r = left_x + 160 * mm
+        col_cr_r = right_x - 2 * mm
+
+        def draw_company_page1_header():
+            y = height - 16 * mm
+            c.setFont("Helvetica-Bold", 11)
+            c.drawCentredString(width / 2, y, "OBLU HEALTHCARE LLP")
+            y -= 4.5 * mm
+            c.setFont("Helvetica", 9)
+            company_lines = [
+                "3RD FLOOR, PLOT NO 6, BLK G-1,",
+                "LAWRANCE ROAD INDUSTRIAL AREA, New",
+                "Delhi, West Delhi, Delhi, 110035",
+                "MD42 REG-RMD/DCD/26Z0-6552/5797",
+                "IEC NUMBER: AAIFO0279M",
+                "E-Mail : sales@obluhc.com",
+            ]
+            for line in company_lines:
+                c.drawCentredString(width / 2, y, line)
+                y -= 4 * mm
+
+            y -= 2 * mm
+            c.setFont("Helvetica-Bold", 10.5)
+            c.drawCentredString(width / 2, y, customer.name)
+            y -= 4 * mm
+            c.setFont("Helvetica", 9)
+            c.drawCentredString(width / 2, y, "Ledger Account")
+            y -= 4 * mm
+
+            addr_text = (customer.address or "").strip()
+            if customer.state and customer.state.lower() not in addr_text.lower():
+                addr_text = f"{addr_text}, {customer.state}"
+            if customer.pincode and customer.pincode not in addr_text:
+                addr_text = f"{addr_text} , Pin Code- {customer.pincode}"
+
+            words = addr_text.split()
+            line_buf = []
+            for w in words:
+                if len(" ".join(line_buf + [w])) > 48:
+                    c.drawCentredString(width / 2, y, " ".join(line_buf))
+                    y -= 4 * mm
+                    line_buf = [w]
+                else:
+                    line_buf.append(w)
+            if line_buf:
+                c.drawCentredString(width / 2, y, " ".join(line_buf))
+                y -= 4 * mm
+
+            if customer.phone:
+                c.drawCentredString(width / 2, y, f"Contact : {customer.phone}")
+                y -= 5 * mm
+
+            y -= 1 * mm
+            c.setFont("Helvetica", 8.5)
+            c.drawCentredString(width / 2, y, data["period_label"])
+            return y - 3 * mm
+
+        def draw_next_page_header(page_num):
+            y = height - 14 * mm
+            c.setFont("Helvetica-Bold", 9.5)
+            c.drawString(left_x, y, "OBLU HEALTHCARE LLP")
+            y -= 4.2 * mm
+            c.setFont("Helvetica", 8.5)
+            c.drawString(left_x, y, f"{customer.name}  Ledger Account : {data['period_label']}")
+            c.drawRightString(right_x, y, f"Page {page_num}")
+            return y - 3 * mm
+
+        def draw_table_header(y, page_num):
+            if page_num == 1:
+                c.setFont("Helvetica", 8.5)
+                c.drawRightString(right_x, y + 2 * mm, f"Page {page_num}")
+            c.setStrokeColor(colors.black)
+            c.setLineWidth(0.7)
+            c.line(left_x, y, right_x, y)
+            y -= 4.2 * mm
+            c.setFont("Helvetica", 8.5)
+            c.drawRightString(col_date_r, y, "Date")
+            c.drawString(col_part_name_x, y, "Particulars")
+            c.drawString(col_vtype_x, y, "Vch Type")
+            c.drawRightString(col_vno_r, y, "Vch No.")
+            c.setFont("Helvetica-Bold", 8.5)
+            c.drawRightString(col_dr_r, y, "Debit")
+            c.drawRightString(col_cr_r, y, "Credit")
+            y -= 2 * mm
+            c.line(left_x, y, right_x, y)
+            return y - 4.5 * mm
+
+        page_num = 1
+        y = draw_company_page1_header()
+        y = draw_table_header(y, page_num)
+
+        running_dr = Decimal("0.00")
+        running_cr = Decimal("0.00")
+        row_h = 4.3 * mm
+        bottom_limit = 26 * mm
+
+        for row in data["entries"]:
+            if y < bottom_limit:
+                y -= 1 * mm
+                c.setLineWidth(0.6)
+                c.line(col_dr_r - 22 * mm, y + 3 * mm, right_x, y + 3 * mm)
+                c.setFont("Helvetica", 8.5)
+                c.drawString(col_part_name_x + 4 * mm, y, "Carried Over")
+                c.drawRightString(col_dr_r, y, CustomerLedgerView.format_indian_currency(running_dr))
+                c.drawRightString(col_cr_r, y, CustomerLedgerView.format_indian_currency(running_cr))
+                c.line(left_x, y - 2 * mm, right_x, y - 2 * mm)
+                c.setFont("Helvetica-Oblique", 8.5)
+                c.drawRightString(right_x, y - 6 * mm, "continued ...")
+
+                c.showPage()
+                page_num += 1
+                y = draw_next_page_header(page_num)
+                y = draw_table_header(y, page_num)
+
+                c.setFont("Helvetica", 8.5)
+                c.drawString(col_part_name_x + 4 * mm, y, "Brought Forward")
+                c.drawRightString(col_dr_r, y, CustomerLedgerView.format_indian_currency(running_dr))
+                c.drawRightString(col_cr_r, y, CustomerLedgerView.format_indian_currency(running_cr))
+                y -= row_h * 1.4
+
+            c.setFont("Helvetica", 8.5)
+            if row["date_str"]:
+                c.drawRightString(col_date_r, y, row["date_str"])
+            c.drawString(col_part_prefix_x, y, row["prefix"])
+            c.setFont("Helvetica-Bold", 8.5)
+            c.drawString(col_part_name_x, y, row["particulars"][:32])
+            c.drawString(col_vtype_x, y, row["vch_type"][:18])
+            c.setFont("Helvetica", 8.5)
+            c.drawRightString(col_vno_r, y, row["vch_no"])
+            if row["debit_str"]:
+                c.drawRightString(col_dr_r, y, row["debit_str"])
+            if row["credit_str"]:
+                c.drawRightString(col_cr_r, y, row["credit_str"])
+
+            running_dr += row["debit"]
+            running_cr += row["credit"]
+            y -= row_h
+
+        if y < 32 * mm:
+            c.showPage()
+            page_num += 1
+            y = draw_next_page_header(page_num)
+            y = draw_table_header(y, page_num)
+
+        y -= 1.5 * mm
+        c.setLineWidth(0.6)
+        c.line(col_dr_r - 22 * mm, y + 3.5 * mm, right_x, y + 3.5 * mm)
+        c.setFont("Helvetica", 8.5)
+        c.drawRightString(col_dr_r, y, data["subtotal_debit_str"])
+        c.drawRightString(col_cr_r, y, data["subtotal_credit_str"])
+        y -= row_h
+
+        if data["closing_row"]:
+            c.drawString(col_part_prefix_x, y, data["closing_row"]["prefix"])
+            c.setFont("Helvetica-Bold", 8.5)
+            c.drawString(col_part_name_x, y, data["closing_row"]["label"])
+            c.setFont("Helvetica", 8.5)
+            if data["closing_row"]["debit_str"]:
+                c.drawRightString(col_dr_r, y, data["closing_row"]["debit_str"])
+            if data["closing_row"]["credit_str"]:
+                c.drawRightString(col_cr_r, y, data["closing_row"]["credit_str"])
+            y -= row_h
+
+        c.line(col_dr_r - 22 * mm, y + 3.2 * mm, right_x, y + 3.2 * mm)
+        c.setFont("Helvetica-Bold", 8.5)
+        c.drawRightString(col_dr_r, y, data["grand_total_str"])
+        c.drawRightString(col_cr_r, y, data["grand_total_str"])
+        c.setLineWidth(1.0)
+        c.line(col_dr_r - 22 * mm, y - 1.8 * mm, right_x, y - 1.8 * mm)
+
+        c.save()
+        buffer.seek(0)
+        filename = f"{customer.name.replace(' ', '_')}_Ledger.pdf"
+        response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
 
 CROSS_SELLING_CATEGORIES = [
     {

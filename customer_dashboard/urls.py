@@ -83,5 +83,15 @@ urlpatterns = [
         views.export_cross_selling_matrix,
         name="export_cross_selling_matrix",
     ),
+    path(
+        "customer/<int:pk>/ledger/",
+        views.CustomerLedgerView.as_view(),
+        name="customer_ledger",
+    ),
+    path(
+        "customer/<int:pk>/ledger/download/",
+        views.CustomerLedgerPDFView.as_view(),
+        name="customer_ledger_pdf",
+    ),
 
 ]

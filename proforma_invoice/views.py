@@ -3401,7 +3401,7 @@ class ProformaPriceChangeRequestRejectView(RBACViewMixin, View):
         if not any_pending and price_request.requested_by.email:
             try:
                 d_type = "Quotation" if price_request.quotation else "Proforma"
-                target_url = f"https://oblutools.com/proforma/{'quotations' if d_type == 'Quotation' else 'proformas'}/{parent_obj.id}/"
+                target_url = f"https://oblutools.com/proforma/{'quotation' if d_type == 'Quotation' else 'proformas'}/{parent_obj.id}/"
 
                 context = {
                     "doc_type": d_type,
