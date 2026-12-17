@@ -215,11 +215,13 @@
             </select>
             <div style="display: flex; align-items: center; gap: 6px;">
                 <label style="color: var(--text-muted); font-size: 11px; font-weight: bold; text-transform: uppercase;">From:</label>
-                <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" required>
+                <input type="month" data-month-bound="start" value="{{ start_date|date:'Y-m' }}" required>
+                <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
             </div>
             <div style="display: flex; align-items: center; gap: 6px;">
                 <label style="color: var(--text-muted); font-size: 11px; font-weight: bold; text-transform: uppercase;">To:</label>
-                <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" required>
+                <input type="month" data-month-bound="end" value="{{ end_date|date:'Y-m' }}" required>
+                <input type="hidden" name="end_date" value="{{ end_date|date:'Y-m-d' }}">
             </div>
             <button type="submit">GENERATE REPORT</button>
         </form>
@@ -327,7 +329,7 @@
                 <div style="margin-top: 12px; border-top: 1px solid var(--border-color); padding-top: 10px; font-size: 12px;">
                     <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                         <span style="color: var(--text-muted);">Dynamic Paid Qty</span>
-                        <b>{{ dynamic_group_qty|floatformat:0 }} <span style="color: var(--accent-green);">(@ ₹{{ dynamic_rate_used|floatformat:2 }})</span></b>
+                        <b>{{ dynamic_group_qty|floatformat:0 }}{% if is_single_month %} <span style="color: var(--accent-green);">(@ ₹{{ dynamic_rate_used|floatformat:2 }})</span>{% endif %}</b>
                     </div>
                     {% if category_summary %}
                     <details>

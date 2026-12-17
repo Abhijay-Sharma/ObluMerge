@@ -436,11 +436,13 @@
                 </select>
                 <div style="display: flex; align-items: center; gap: 6px;">
                     <label style="color: var(--muted-gray); font-size: 11px; font-weight: bold;">FROM:</label>
-                    <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" required>
+                    <input type="month" data-month-bound="start" value="{{ start_date|date:'Y-m' }}" required>
+                    <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
                 </div>
                 <div style="display: flex; align-items: center; gap: 6px;">
                     <label style="color: var(--muted-gray); font-size: 11px; font-weight: bold;">TO:</label>
-                    <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" required>
+                    <input type="month" data-month-bound="end" value="{{ end_date|date:'Y-m' }}" required>
+                    <input type="hidden" name="end_date" value="{{ end_date|date:'Y-m-d' }}">
                 </div>
                 <button type="submit">GENERATE REPORT</button>
             </form>

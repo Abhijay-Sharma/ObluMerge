@@ -398,11 +398,13 @@
                 </select>
                 <div style="display:flex; align-items:center; gap:6px;">
                     <label class="text-muted" style="font-weight:bold; font-size:11px;">FROM:</label>
-                    <input type="date" name="start_date" value="{{ start_date|date:'Y-m-d' }}" required>
+                    <input type="month" data-month-bound="start" value="{{ start_date|date:'Y-m' }}" required>
+                    <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
                 </div>
                 <div style="display:flex; align-items:center; gap:6px;">
                     <label class="text-muted" style="font-weight:bold; font-size:11px;">TO:</label>
-                    <input type="date" name="end_date" value="{{ end_date|date:'Y-m-d' }}" required>
+                    <input type="month" data-month-bound="end" value="{{ end_date|date:'Y-m' }}" required>
+                    <input type="hidden" name="end_date" value="{{ end_date|date:'Y-m-d' }}">
                 </div>
                 <button type="submit">LOAD ANALYTICS</button>
             </form>
@@ -490,7 +492,9 @@
                 <div>
                     <span class="text-muted" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;">Total Sheets Sold</span>
                     <h2 style="font-size: 26px; margin: 8px 0 4px;">{{ dynamic_group_qty|floatformat:0 }}</h2>
+                    {% if is_single_month %}
                     <div class="text-muted" style="font-size: 12px;">Rate per sheet: <b class="product-green">₹{{ dynamic_rate_used|floatformat:2 }}</b></div>
+                    {% endif %}
                 </div>
                 {% if category_summary %}
                 <details style="margin-top: 10px; border-top: 1px solid var(--border-color); padding-top: 8px;">

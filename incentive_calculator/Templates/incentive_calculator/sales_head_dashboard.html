@@ -360,13 +360,15 @@
             <form method="GET" class="row g-2 align-items-end" id="shFilterForm">
                 <div class="col-md-3 col-6">
                     <label class="form-label small fw-bold text-muted mb-1">FROM</label>
-                    <input type="date" name="start_date" class="form-control form-control-sm shadow-sm"
-                        value="{{ start_date|date:'Y-m-d' }}" required>
+                    <input type="month" data-month-bound="start" class="form-control form-control-sm shadow-sm"
+                        value="{{ start_date|date:'Y-m' }}" required>
+                    <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
                 </div>
                 <div class="col-md-3 col-6">
                     <label class="form-label small fw-bold text-muted mb-1">TO</label>
-                    <input type="date" name="end_date" class="form-control form-control-sm shadow-sm"
-                        value="{{ end_date|date:'Y-m-d' }}" required>
+                    <input type="month" data-month-bound="end" class="form-control form-control-sm shadow-sm"
+                        value="{{ end_date|date:'Y-m' }}" required>
+                    <input type="hidden" name="end_date" value="{{ end_date|date:'Y-m-d' }}">
                 </div>
                 <div class="col-md-2 col-12">
                     <button type="submit" class="btn btn-neon w-100 shadow-sm">Calculate</button>

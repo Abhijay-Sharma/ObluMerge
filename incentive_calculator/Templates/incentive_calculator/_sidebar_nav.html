@@ -417,6 +417,35 @@
     if (e.key === 'Escape') closeObluSidebar();
   });
 
+  function syncMonthToDateInputs(formEl) {
+    if (!formEl) return;
+    var sm = formEl.querySelector('input[data-month-bound="start"]');
+    var em = formEl.querySelector('input[data-month-bound="end"]');
+    var sHidden = formEl.querySelector('input[name="start_date"]');
+    var eHidden = formEl.querySelector('input[name="end_date"]');
+    if (sm && sHidden && sm.value) {
+      sHidden.value = sm.value + '-01';
+    }
+    if (em && eHidden && em.value) {
+      var parts = em.value.split('-');
+      var yr = parseInt(parts[0], 10);
+      var mo = parseInt(parts[1], 10);
+      var lastDay = new Date(yr, mo, 0).getDate();
+      eHidden.value = em.value + '-' + String(lastDay).padStart(2, '0');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('form').forEach(function (formEl) {
+      if (formEl.querySelector('input[data-month-bound]')) {
+        formEl.querySelectorAll('input[data-month-bound]').forEach(function (el) {
+          el.addEventListener('change', function () { syncMonthToDateInputs(formEl); });
+        });
+        formEl.addEventListener('submit', function () { syncMonthToDateInputs(formEl); });
+      }
+    });
+  });
+
   function applyDatePreset(preset, formEl) {
     if (!formEl) return;
     var startEl = formEl.querySelector('input[name="start_date"]');
@@ -449,6 +478,10 @@
     if (s && e) {
       startEl.value = fmt(s);
       endEl.value = fmt(e);
+      var sm = formEl.querySelector('input[data-month-bound="start"]');
+      var em = formEl.querySelector('input[data-month-bound="end"]');
+      if (sm) sm.value = startEl.value.slice(0, 7);
+      if (em) em.value = endEl.value.slice(0, 7);
       formEl.submit();
     }
   }
