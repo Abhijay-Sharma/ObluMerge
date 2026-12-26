@@ -63,6 +63,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
 
+
 class DashboardHomeView(RBACViewMixin, TemplateView):
     template_name = "customers/home_page.html"
     rbac_permission = "customer.view"
@@ -2410,6 +2411,7 @@ class CustomerDetailView(RBACViewMixin, TemplateView):
 
 
 
+
 class CustomerLedgerView(RBACViewMixin, TemplateView):
     template_name = "customers/customer_ledger.html"
     rbac_permission = "customer.view"
@@ -2478,6 +2480,96 @@ class CustomerLedgerView(RBACViewMixin, TemplateView):
             contra = pick_contra()
             return "To", contra, amount, Decimal("0.00")
         return "By", voucher.party_name, Decimal("0.00"), amount
+
+    @staticmethod
+    def _norm_name(value):
+        return " ".join(str(value or "").replace("\xa0", " ").split()).lower()
+
+    @classmethod
+    def resolve_ledger_entry(cls, voucher, customer_name):
+        rows = list(voucher.rows.all())
+        cust_lower = cls._norm_name(customer_name)
+        matching_rows = [r for r in rows if cls._norm_name(r.ledger) == cust_lower]
+        if not matching_rows:
+            return None
+
+        # Deduplicate accidental re-imports where narration is 'nan'/blank vs real text
+        if len(matching_rows) > 1:
+            by_amount = defaultdict(list)
+            for r in matching_rows:
+                amt_key = Decimal(str(r.amount)).quantize(Decimal("0.01"))
+                by_amount[amt_key].append(r)
+
+            deduped_rows = []
+            for amt_key, group in by_amount.items():
+                if len(group) == 1:
+                    deduped_rows.append(group[0])
+                else:
+                    real_narr = [g for g in group if str(g.narration or "").strip().lower() not in ("", "nan", "none")]
+                    nan_narr = [g for g in group if str(g.narration or "").strip().lower() in ("", "nan", "none")]
+                    if real_narr and nan_narr and len(real_narr) == 1 and len(nan_narr) == 1:
+                        deduped_rows.append(real_narr[0])
+                    else:
+                        deduped_rows.extend(group)
+            matching_rows = deduped_rows
+
+        amount = sum(
+            (Decimal(str(r.amount)).quantize(Decimal("0.01")) for r in matching_rows),
+            Decimal("0.00"),
+        )
+        vtype = (voucher.voucher_type or "").strip().upper()
+        party_lower = cls._norm_name(voucher.party_name)
+        other_rows = [r for r in rows if cls._norm_name(r.ledger) != cust_lower]
+
+        def pick_contra(prefer_keywords=()):
+            for kw in prefer_keywords:
+                for r in other_rows:
+                    if kw in r.ledger.upper():
+                        return r.ledger
+            if other_rows:
+                return max(other_rows, key=lambda r: r.amount).ledger
+            return voucher.party_name
+
+        if vtype in ("TAX INVOICE", "SALES", "DEBIT NOTE", "PAYMENT"):
+            if party_lower and party_lower != cust_lower:
+                return None
+            contra = pick_contra(("SALE", "CENTRAL SALE", "BANK", "CASH"))
+            return "To", contra, amount, Decimal("0.00")
+
+        if vtype in ("CREDIT NOTE", "GST PURCHASE", "PURCHASE"):
+            if party_lower and party_lower != cust_lower:
+                return None
+            contra = pick_contra(("BANK", "CASH", "SALE", "RETURN", "PURCHASE"))
+            return "By", contra, Decimal("0.00"), amount
+
+        if vtype == "RECEIPT":
+            contra = pick_contra(("BANK", "CASH", "SALE", "RETURN"))
+            return "By", contra, Decimal("0.00"), amount
+
+        contra = pick_contra(("BANK CHARGES", "RAZORPAY", "ROUND OFF", "EXP", "COMMISSION", "TDS"))
+        credit_journal_keywords = (
+            "BANK CHARGES", "RAZORPAY", "ROUND OFF", "DISCOUNT",
+            "EXP", "COMMISSION", "TDS", "SUSPENSE"
+        )
+        if any(kw in contra.upper() for kw in credit_journal_keywords):
+            return "By", contra, Decimal("0.00"), amount
+
+        if party_lower == cust_lower:
+            return "To", contra, amount, Decimal("0.00")
+        return "By", voucher.party_name, Decimal("0.00"), amount
+
+    @classmethod
+    def build_ledger_data(cls, customer, start_date=None, end_date=None):
+        all_vouchers = list(
+            Voucher.objects
+            .filter(
+                Q(rows__ledger__iexact=customer.name)
+                | Q(rows__ledger__iexact=f"{customer.name}\xa0")
+            )
+            .distinct()
+            .prefetch_related("rows")
+            .order_by("date", "id")
+        )
 
     @classmethod
     def build_ledger_data(cls, customer, start_date=None, end_date=None):
@@ -2813,6 +2905,7 @@ class CustomerLedgerPDFView(RBACViewMixin, View):
         response = HttpResponse(buffer.getvalue(), content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         return response
+
 
 CROSS_SELLING_CATEGORIES = [
     {
