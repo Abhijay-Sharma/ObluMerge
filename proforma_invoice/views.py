@@ -397,6 +397,35 @@ class CreateProformaInvoiceView(RBACViewMixin, View):
                                 })
                             else:
                                 item.current_price = user_val
+
+                        elif user_val > standard_price:
+                            # Auto-approve price higher than base/tier price (no pending
+                            # Auto-approve price higher than base/tier price (no pending request, no email)
+                            item.current_price = user_val
+
+
+                        # else:
+                        #     item.current_price = standard_price
+                        # item.save()
+
+                            ProformaPriceChangeRequest.objects.create(
+                                invoice=invoice,
+                                customer=selected_customer,
+                                product=product_obj,
+                                requested_by=request.user,
+                                is_product_request=True,
+                                quantity=qty,
+                                requested_price=user_val,
+                                recommended_price=standard_price,
+                                msrp_snapshot=msrp,
+                                is_under_msrp=False,
+                                reason=f"[AUTO-APPROVED] {current_row_reason}" if current_row_reason else "[AUTO-APPROVED] Price above base price",
+                                status="approved",
+                                reviewed_by=request.user,
+                                reviewed_at=timezone.now(),
+                            )
+                            invoice.is_price_altered = True
+                            invoice.save(update_fields=["is_price_altered"])
                         else:
                             item.current_price = standard_price
                         item.save()
@@ -2178,7 +2207,164 @@ class ProformaPriceChangeRequestCreateView(RBACViewMixin, View):
             messages.warning(request, "⚠️ No price change entered. Please enter a new price to submit.")
 
         return redirect(self.redirect_url_name, pk=self.parent_obj.id)
+    def post(self, request, *args, **kwargs):
+        items = self.parent_obj.items.select_related("product__proforma_price")
+        any_needs_accountant = False
+        general_reason = request.POST.get('reason', '').strip()
+        created_requests = []
 
+
+        # 1. Product Price Change Loop
+        for item in items:
+            raw_val = request.POST.get(f"new_price_{item.id}")
+            item_reason = request.POST.get(f"reason_{item.id}", "").strip()
+            final_reason = item_reason if item_reason else general_reason
+
+            if raw_val and str(raw_val).strip() != "":
+                try:
+                    requested_price = Decimal(str(raw_val).strip())
+                except Exception:
+                    continue
+
+                pricing = getattr(item.product, 'proforma_price', None)
+                standard_price = pricing.price if pricing else Decimal("0.00")
+                msrp = pricing.msrp if pricing else Decimal("0.00")
+
+                needs_req, needs_acc = check_price_needs_approval(request.user, item.product, requested_price)
+
+                if needs_req:
+                    # pricing = getattr(item.product, 'proforma_price', None)
+                    # standard_price = pricing.price if pricing else Decimal("0.00")
+                    # msrp = pricing.msrp if pricing else Decimal("0.00")
+
+                    p_req = ProformaPriceChangeRequest.objects.create(
+                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
+                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
+                        customer=self.parent_obj.customer,
+                        requested_by=request.user,
+                        product=item.product,
+                        is_product_request=True,
+                        quantity=item.quantity,
+                        requested_price=requested_price,
+                        recommended_price=standard_price,
+                        msrp_snapshot=msrp,
+                        is_under_msrp=needs_acc,
+                        reason=final_reason,
+                        status="pending"
+                    )
+                    created_requests.append({
+                        "product": item.product,
+                        "quantity": item.quantity,
+                        "requested_price": requested_price,
+                        "recommended_price": standard_price,
+                        "msrp": msrp,
+                        "msrp_snapshot": msrp,
+                        "is_under_msrp": needs_acc,
+                        "is_product_request": True,
+                        "requested_courier_charge": None
+                    })
+
+                    if needs_acc:
+                        any_needs_accountant = True
+                else:
+                    # Price >= base price -> auto-approve immediately and update item price
+                    ProformaPriceChangeRequest.objects.create(
+                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
+                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
+                        customer=self.parent_obj.customer,
+                        requested_by=request.user,
+                        product=item.product,
+                        is_product_request=True,
+                        quantity=item.quantity,
+                        requested_price=requested_price,
+                        recommended_price=standard_price,
+                        msrp_snapshot=msrp,
+                        is_under_msrp=False,
+                        reason=f"[AUTO-APPROVED] {final_reason}" if final_reason else "[AUTO-APPROVED] Price >= base price",
+                        status="approved",
+                        reviewed_by=request.user,
+                        reviewed_at=timezone.now(),
+                    )
+                    item.current_price = requested_price
+                    item.save(update_fields=["current_price"])
+
+
+        # 2. Courier Price Change
+        requested_courier_charge = request.POST.get("new_courier_charge")
+        parsed_courier = None
+
+        if requested_courier_charge and str(requested_courier_charge).strip() != "":
+            try:
+                parsed_courier = Decimal(str(requested_courier_charge).strip())
+                curr_courier = self.parent_obj.courier_charge() if callable(self.parent_obj.courier_charge) else self.parent_obj.courier_charge
+
+                if parsed_courier != curr_courier:
+                    c_req = ProformaPriceChangeRequest.objects.create(
+                        invoice=self.parent_obj if self.doc_type == "Proforma" else None,
+                        quotation=self.parent_obj if self.doc_type == "Quotation" else None,
+                        customer=self.parent_obj.customer,
+                        requested_by=request.user,
+                        is_product_request=False,
+                        requested_courier_charge=parsed_courier,
+                        recommended_courier_charge=curr_courier,
+                        reason=general_reason,
+                        status="pending"
+                    )
+                    created_requests.append({
+                        "product": None,
+                        "quantity": None,
+                        "requested_price": None,
+                        "recommended_price": curr_courier,
+                        "msrp": None,
+                        "msrp_snapshot": None,
+                        "is_under_msrp": False,
+                        "is_product_request": False,
+                        "requested_courier_charge": parsed_courier
+                    })
+            except Exception as e:
+                print(f"Courier parse error: {e}")
+
+        # 3. Email Submission
+        if created_requests:
+            if any_needs_accountant:
+                to_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com", "nitin.obluhc@gmail.com"]
+                subject_prefix = f"🚨 DEEP DISCOUNT ({self.doc_type})"
+            else:
+                to_emails = ["bhavya@obluhc.com"]
+                subject_prefix = f"🔔 Price Request ({self.doc_type})"
+
+            cc_emails = ["abhijay.obluhc@gmail.com"]
+            if request.user.email:
+                cc_emails.append(request.user.email)
+
+            try:
+                email_context = {
+                    "doc_type": self.doc_type,
+                    "parent_obj": self.parent_obj,
+                    "invoice": self.parent_obj,
+                    "customer": self.parent_obj.customer,
+                    "requested_by": request.user,
+                    "reason": general_reason,
+                    "price_requests": created_requests,
+                    "any_under_msrp": any_needs_accountant,
+                    "requested_courier_charge": parsed_courier,
+                    "review_url": "https://oblutools.com/proforma/price-change-requests/"
+                }
+                html_content = render_to_string("proforma_invoice/price_change_request_email_v2.html", email_context)
+                subject = f"{subject_prefix} #{self.parent_obj.id} - {self.parent_obj.customer.name}"
+                msg = EmailMultiAlternatives(subject, "", "proforma@oblutools.com", to_emails, cc=cc_emails)
+                msg.attach_alternative(html_content, "text/html")
+                msg.send(fail_silently=False)
+            except Exception as e:
+                logger.error(f"Re-request Email Error: {e}")
+
+            self.parent_obj.is_price_altered = True
+            self.parent_obj.save()
+            messages.success(request, f"✅ Price change request for {self.doc_type} #{self.parent_obj.id} submitted.")
+        else:
+            messages.warning(request, "⚠️ No price change entered. Please enter a new price to submit.")
+
+        return redirect(self.redirect_url_name, pk=self.parent_obj.id)
 
 
 class ProformaPriceChangeRequestListView(RBACViewMixin, ListView):
@@ -4507,6 +4693,7 @@ class CreateQuotationMakerView(RBACViewMixin, View):
                         if user_val < standard_price:
                             if is_permitted:
                                 item.current_price = user_val
+                                item.requested_price = user_val
                             else:
                                 has_price_issue = True
                                 is_under_msrp = user_val < msrp
@@ -4539,11 +4726,32 @@ class CreateQuotationMakerView(RBACViewMixin, View):
                                     "requested_courier_charge": None,
                                     "is_product_request": True
                                 })
+
+                        elif user_val > standard_price:
+                            # Auto-approve price higher than base/tier price (no pending request, no email)
+                            item.current_price = user_val
+                            item.requested_price = user_val
+                            ProformaPriceChangeRequest.objects.create(
+                                quotation=proposal,
+                                customer=selected_customer,
+                                product=product_obj,
+                                requested_by=request.user,
+                                is_product_request=True,
+                                quantity=qty,
+                                requested_price=user_val,
+                                recommended_price=standard_price,
+                                msrp_snapshot=msrp,
+                                is_under_msrp=False,
+                                reason=f"[AUTO-APPROVED] {req_reason}" if req_reason else "[AUTO-APPROVED] Price above base price",
+                                status="approved",
+                                reviewed_by=request.user,
+                                reviewed_at=timezone.now(),
+                            )
+                            proposal.is_price_altered = True
+                            proposal.save(update_fields=["is_price_altered"])
                         else:
                             item.current_price = standard_price
-
                         item.save()
-
                     # ================= 4. HANDLE COURIER REQUEST =================
                     has_courier_issue = False
                     if req_courier != "" and not request.user.is_superuser:

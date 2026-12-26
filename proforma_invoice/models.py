@@ -664,8 +664,13 @@ class ProformaInvoiceItem(models.Model):
             # Snapshot the current values from the ProductPrice model
             price_obj = getattr(self.product, "proforma_price", None)
             if price_obj:
-                self.current_price = self.get_unit_price_incl_tax()
-                self.current_msrp = price_obj.msrp
+                # self.current_price = self.get_unit_price_incl_tax()
+                # self.current_msrp = price_obj.msrp
+                if self.current_price is None:
+                    self.current_price = self.get_unit_price_incl_tax()
+                if self.current_msrp is None:
+                    self.current_msrp = price_obj.msrp
+
 
             self.customer_name_snapshot = self.invoice.customer.name
 
@@ -1335,11 +1340,15 @@ class QuotationMakerItem(models.Model):
             # On creation, snapshot the current prices
             price_obj = getattr(self.product, "proforma_price", None)  # Assuming shared price logic
             if price_obj:
-                self.current_price = self.get_unit_price_incl_tax()
-                self.current_msrp = price_obj.msrp
+                # self.current_price = self.get_unit_price_incl_tax()
+                # self.current_msrp = price_obj.msrp
+                if self.current_price is None:
+                    self.current_price = self.get_unit_price_incl_tax()
+                if self.current_msrp is None:
+                    self.current_msrp = price_obj.msrp
+
             self.customer_name_snapshot = self.quotation.customer.name
         super().save(*args, **kwargs)
-
     def get_unit_price_incl_tax(self):
         # 1. Use manual requested price if available
         if self.requested_price and self.requested_price > 0:
