@@ -5560,7 +5560,7 @@ class AddItemToDocumentView(RBACViewMixin, View):
 
                     try:
                         to_emails = ["accounts@obluhc.com"]
-                        cc_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com", "nitin.a@obluhc.com"]
+                        cc_emails = ["swasti.obluhc@gmail.com", "abhijay.obluhc@gmail.com", "nitin.a@obluhc.com","operations@obluhc.com"]
                         if request.user.email:
                             cc_emails.append(request.user.email)
 

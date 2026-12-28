@@ -1393,6 +1393,10 @@ class QuotationMakerItem(models.Model):
             tier = price_obj.price_tiers.filter(min_quantity__lte=self.quantity).order_by("-min_quantity").first()
             if tier: unit_price = tier.unit_price
         return unit_price
+
+    def unit_price(self):
+        return self.get_unit_price_incl_tax()
+
     def total_price(self):
         return self.get_unit_price_incl_tax() * self.quantity
 

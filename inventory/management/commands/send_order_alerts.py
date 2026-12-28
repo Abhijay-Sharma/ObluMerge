@@ -276,7 +276,7 @@ class Command(BaseCommand):
             f"{len(urgent_items)} Order Now | {len(warn_items)} Order Soon"
         )
 
-        from_email = getattr(settings, "DEFAULT_FROM_EMAIL", "Oblu Procurement <proforma@oblutools.com>")
+        from_email = "inventory@oblutools.com"
         to_emails = self.DEFAULT_TO_EMAILS
         cc_emails = self.DEFAULT_CC_EMAILS
 
