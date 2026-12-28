@@ -5820,15 +5820,278 @@ class SearchInventoryProductApiView(RBACViewMixin, View):
 # dispatch management views
 
 from .models import (
-DispatchRequest,
+    DispatchRequest,
     ShipmentMethod,
     DispatchInvoice,
     DispatchRemark,
     DispatchStateHistory,
     DispatchPhoto,
     WarehouseDispatch,
-    DocketPhoto
+    DocketPhoto,
+    Vendor,
+    DispatchShipment,
+    DispatchLineItem,
 )
+import re
+import urllib.parse
+from email.message import EmailMessage
+
+
+class DispatchWorkflowService:
+    """
+    Consolidated helper class for the dispatch workflow (kept inside views.py
+    to avoid extra modules). Handles:
+    - Per-product Warehouse vs. Vendor shipment grouping
+    - Automatic Pending / Partially Dispatched / Completed status syncing
+    - Threaded email delivery (real AWS SES MessageId in prod, SMTP/console fallback locally)
+    """
+
+    @staticmethod
+    def is_admin_user(user):
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+        emp = getattr(user, "employee_profile", None)
+        if not emp:
+            return False
+        return emp.role_assignments.filter(is_active=True, role__role_key="admin").exists()
+
+    @staticmethod
+    def ensure_line_items(dispatch):
+        invoice_items = list(dispatch.invoice.items.select_related("product"))
+        existing_ids = set(
+            dispatch.line_items.values_list("invoice_item_id", flat=True)
+        )
+        to_create = [
+            DispatchLineItem(
+                dispatch_request=dispatch,
+                invoice_item=item,
+                source_type="warehouse",
+            )
+            for item in invoice_items
+            if item.id not in existing_ids
+        ]
+        if to_create:
+            DispatchLineItem.objects.bulk_create(to_create)
+
+    @classmethod
+    def create_shipments_from_assignments(
+        cls,
+        dispatch,
+        invoice_number,
+        shipment_method,
+        assignments,
+        changed_by=None,
+    ):
+        cls.ensure_line_items(dispatch)
+        grouped = {}
+
+        for line in dispatch.line_items.select_related("invoice_item", "vendor"):
+            source_type, vendor_obj = assignments.get(
+                line.invoice_item_id, ("warehouse", None)
+            )
+            if source_type == "vendor" and vendor_obj is not None:
+                line.source_type = "vendor"
+                line.vendor = vendor_obj
+            else:
+                line.source_type = "warehouse"
+                line.vendor = None
+            line.save(update_fields=["source_type", "vendor"])
+
+            key = (line.source_type, line.vendor_id)
+            grouped.setdefault(key, []).append(line)
+
+        created_shipments = []
+        ordered_keys = sorted(grouped.keys(), key=lambda k: (0 if k[0] == "warehouse" else 1, k[1] or 0))
+
+        for source_type, vendor_id in ordered_keys:
+            lines = grouped[(source_type, vendor_id)]
+            initial_status = (
+                "waiting_for_packing"
+                if source_type == "warehouse"
+                else "waiting_for_vendor_docket"
+            )
+            shipment = DispatchShipment.objects.create(
+                dispatch_request=dispatch,
+                source_type=source_type,
+                vendor_id=vendor_id,
+                invoice_number=invoice_number,
+                shipment_method=shipment_method,
+                status=initial_status,
+            )
+            DispatchLineItem.objects.filter(id__in=[l.id for l in lines]).update(
+                shipment=shipment
+            )
+            created_shipments.append(shipment)
+
+        cls.sync_dispatch_overall_status(dispatch, changed_by=changed_by)
+        return created_shipments
+
+    @staticmethod
+    def get_primary_warehouse_shipment(dispatch):
+        return (
+            dispatch.shipments
+            .filter(source_type="warehouse")
+            .exclude(status="cancelled")
+            .order_by("id")
+            .first()
+        )
+
+    @staticmethod
+    def sync_dispatch_overall_status(dispatch, changed_by=None):
+        shipments = list(dispatch.shipments.exclude(status="cancelled"))
+        if not shipments:
+            return dispatch.status
+
+        total = len(shipments)
+        completed_count = sum(1 for s in shipments if s.status == "completed")
+        old_status = dispatch.status
+        invoice = dispatch.invoice
+
+        if completed_count == total:
+            new_dispatch_status = "completed"
+            new_invoice_status = "dispatched"
+            if not invoice.dispatched_at:
+                invoice.dispatched_at = timezone.now()
+        elif completed_count > 0:
+            new_dispatch_status = "partially_dispatched"
+            new_invoice_status = "partially_dispatched"
+        else:
+            statuses = {s.status for s in shipments}
+            if "packed_awaiting_approval" in statuses:
+                new_dispatch_status = "packed_awaiting_approval"
+            elif "dispatched_by_warehouse" in statuses:
+                new_dispatch_status = "dispatched_by_warehouse"
+            elif "packing_approved" in statuses:
+                new_dispatch_status = "packing_approved"
+            elif "waiting_for_packing" in statuses:
+                new_dispatch_status = "waiting_for_packing"
+            elif "waiting_for_vendor_docket" in statuses:
+                new_dispatch_status = "waiting_for_vendor_docket"
+            else:
+                new_dispatch_status = old_status
+            new_invoice_status = "initiated"
+
+        if old_status != new_dispatch_status:
+            dispatch.status = new_dispatch_status
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                event_type="status",
+                from_status=old_status,
+                to_status=new_dispatch_status,
+                changed_by=changed_by,
+            )
+
+        invoice.dispatch_status = new_invoice_status
+        invoice.save(update_fields=["dispatch_status", "dispatched_at"])
+        return new_dispatch_status
+
+    @staticmethod
+    def build_tracking_summary_lines(dispatch):
+        lines = []
+        shipments = list(dispatch.shipments.select_related("vendor", "shipment_method"))
+        if shipments:
+            for s in shipments:
+                if s.docket_number or s.tracking_url_override:
+                    url = s.get_tracking_url()
+                    line = f"- {s.source_label}: Docket {s.docket_number or 'N/A'}"
+                    if url:
+                        line += f" | Track: {url}"
+                    lines.append(line)
+        else:
+            wd = getattr(dispatch, "warehousedispatch", None)
+            if wd and wd.docket_number:
+                url = dispatch.get_primary_tracking_url()
+                line = f"- Docket: {wd.docket_number}"
+                if url:
+                    line += f" | Track: {url}"
+                lines.append(line)
+        return lines
+
+    @staticmethod
+    def send_threaded_dispatch_email(
+        dispatch,
+        body_text,
+        html_content=None,
+        to_emails=None,
+        cc_emails=None,
+        from_email="proforma@oblutools.com",
+    ):
+        to_emails = [e for e in (to_emails or []) if e]
+        cc_emails = [e for e in (cc_emails or []) if e and e not in to_emails]
+        if not to_emails:
+            return False
+
+        invoice = dispatch.invoice
+        base_subject = f"Dispatch: PI #{invoice.id} - {invoice.customer.name}"
+        is_initial = not bool(dispatch.email_thread_id)
+        subject = base_subject if is_initial else f"Re: {base_subject}"
+        fallback_msg_id = f"<dispatch-pi-{invoice.id}@oblutools.com>"
+
+        email_backend = getattr(settings, "EMAIL_BACKEND", "")
+        is_ses_smtp = (
+            "smtp.EmailBackend" in email_backend
+            and "amazonaws.com" in getattr(settings, "EMAIL_HOST", "")
+        )
+
+        if is_ses_smtp:
+            try:
+                import boto3
+
+                msg = EmailMessage()
+                msg["From"] = from_email
+                msg["To"] = ", ".join(to_emails)
+                if cc_emails:
+                    msg["Cc"] = ", ".join(cc_emails)
+                msg["Subject"] = subject
+
+                if dispatch.email_thread_id:
+                    msg["In-Reply-To"] = dispatch.email_thread_id
+                    msg["References"] = dispatch.email_thread_id
+
+                msg.set_content(body_text or "")
+                if html_content:
+                    msg.add_alternative(html_content, subtype="html")
+
+                region = getattr(settings, "AWS_S3_REGION_NAME", "ap-south-1")
+                client = boto3.client("ses", region_name=region)
+                resp = client.send_raw_email(RawMessage={"Data": msg.as_bytes()})
+
+                if is_initial and resp.get("MessageId"):
+                    real_id = f"<{resp['MessageId']}@{region}.amazonses.com>"
+                    dispatch.email_thread_id = real_id
+                    dispatch.save(update_fields=["email_thread_id"])
+                return True
+            except Exception as exc:
+                logger.error(f"SES threaded email failed for PI #{invoice.id}, falling back to SMTP: {exc}")
+
+        ref_id = dispatch.email_thread_id or fallback_msg_id
+        if is_initial:
+            headers = {"Message-ID": ref_id}
+        else:
+            headers = {
+                "In-Reply-To": ref_id,
+                "References": ref_id,
+            }
+
+        mail = EmailMultiAlternatives(
+            subject=subject,
+            body=body_text or "",
+            from_email=from_email,
+            to=to_emails,
+            cc=cc_emails,
+            headers=headers,
+        )
+        if html_content:
+            mail.attach_alternative(html_content, "text/html")
+        mail.send(fail_silently=True)
+
+        if is_initial and not dispatch.email_thread_id:
+            dispatch.email_thread_id = ref_id
+            dispatch.save(update_fields=["email_thread_id"])
+        return True
 
 # ============================================================================
 # DISPATCH PIPELINE & WAREHOUSE DASHBOARDS (RBAC ALIGNED)
@@ -5856,7 +6119,7 @@ def is_accounts_user(user):
     return bool(
         user.is_superuser
         or getattr(user, "is_accountant", False)
-        or any(r in user_roles for r in ["admin", "accounts", "operations",])
+        or any(r in user_roles for r in ["admin", "accounts_operations"])
         or user.username.lower() in ["accounts", "accountant", "finance"]
         or can(user, "dispatch.queue")
     )
@@ -5892,6 +6155,9 @@ def move_dispatch_status(dispatch, new_status, user):
 # =========================================================================
 # DASHBOARDS & DETAIL VIEWS (PURE RBAC)
 # =========================================================================
+from django.db.models import Case, IntegerField, Prefetch, Q, Value, When
+
+
 class AccountsDispatchDashboardView(RBACViewMixin, TemplateView):
     template_name = "dispatch/accounts_dashboard.html"
     rbac_permission = "dispatch.queue"
@@ -5903,20 +6169,42 @@ class AccountsDispatchDashboardView(RBACViewMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        now = timezone.now()
+
         dispatches = (
             DispatchRequest.objects
-            .select_related("invoice", "invoice__customer", "shipment_method")
-            .order_by("-created_at")
+            .select_related("invoice", "invoice__customer", "shipment_method", "warehousedispatch")
+            .prefetch_related(
+                Prefetch(
+                    "history",
+                    queryset=DispatchStateHistory.objects.order_by("-changed_at"),
+                    to_attr="prefetched_history",
+                ),
+                "shipments__vendor",
+                "shipments__shipment_method",
+                "shipments__items",
+            )
+            .annotate(
+                priority_group=Case(
+                    When(status="completed", then=Value(2)),
+                    When(status="cancelled", then=Value(3)),
+                    default=Value(1),
+                    output_field=IntegerField(),
+                )
+            )
+            .order_by("priority_group", "-created_at")
         )
 
         for dispatch in dispatches:
-            latest_history = dispatch.history.order_by("-changed_at").first()
-            if latest_history:
-                dispatch.time_in_stage = timezone.now() - latest_history.changed_at
-            else:
-                dispatch.time_in_stage = timezone.now() - dispatch.created_at
+            latest_history = dispatch.prefetched_history[0] if dispatch.prefetched_history else None
+            ref_time = latest_history.changed_at if latest_history else dispatch.created_at
+            dispatch.time_in_stage = now - ref_time
+            dispatch.progress = dispatch.get_shipment_progress()
+            dispatch.source_labels = dispatch.get_source_labels()
+            dispatch.primary_tracking_url = dispatch.get_primary_tracking_url()
 
         context["dispatches"] = dispatches
+        context["vendors"] = Vendor.objects.filter(is_active=True).order_by("name")
         context["is_accountant"] = is_accounts_user(self.request.user)
         return context
 
@@ -5932,23 +6220,92 @@ class WarehouseDispatchDashboardView(RBACViewMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        now = timezone.now()
+        warehouse_statuses = [
+            "waiting_for_packing",
+            "packed_awaiting_approval",
+            "packing_approved",
+            "dispatched_by_warehouse",
+            "completed",
+        ]
+
+        # Only show dispatches that have a Warehouse shipment OR legacy dispatches with no shipments.
+        # Vendor-only shipments (Hydrotech, Ark, Akkilum, Ideal, Liberal, Villa India) never appear here.
         dispatches = (
             DispatchRequest.objects
-            .filter(status__in=["waiting_for_packing", "packing_approved"])
+            .filter(
+                Q(shipments__source_type="warehouse", shipments__status__in=warehouse_statuses)
+                | Q(shipments__isnull=True, status__in=warehouse_statuses)
+            )
+            .distinct()
             .select_related("invoice", "invoice__customer", "shipment_method")
+            .prefetch_related(
+                "invoice_files",
+                "shipments__items",
+                Prefetch(
+                    "history",
+                    queryset=DispatchStateHistory.objects.order_by("-changed_at"),
+                    to_attr="prefetched_history",
+                ),
+            )
             .order_by("-created_at")
         )
 
-        for dispatch in dispatches:
-            latest_history = dispatch.history.order_by("-changed_at").first()
-            if latest_history:
-                dispatch.time_in_stage = timezone.now() - latest_history.changed_at
-            else:
-                dispatch.time_in_stage = timezone.now() - dispatch.created_at
+        to_pack_count = 0
+        to_dispatch_count = 0
+        visible_dispatches = []
 
-        context["dispatches"] = dispatches
+        for dispatch in dispatches:
+            wh_shipment = next(
+                (s for s in dispatch.shipments.all() if s.source_type == "warehouse" and s.status != "cancelled"),
+                None,
+            )
+            dispatch.warehouse_shipment = wh_shipment
+            dispatch.warehouse_status = wh_shipment.status if wh_shipment else dispatch.status
+            dispatch.warehouse_item_count = wh_shipment.items.count() if wh_shipment else dispatch.invoice.items.count()
+            latest_history = dispatch.prefetched_history[0] if dispatch.prefetched_history else None
+            ref_time = latest_history.changed_at if latest_history else dispatch.created_at
+            dispatch.time_in_stage = now - ref_time
+
+            if dispatch.warehouse_status == "waiting_for_packing":
+                to_pack_count += 1
+            elif dispatch.warehouse_status == "packing_approved":
+                to_dispatch_count += 1
+            visible_dispatches.append(dispatch)
+
+        context["dispatches"] = visible_dispatches
+        context["to_pack_count"] = to_pack_count
+        context["to_dispatch_count"] = to_dispatch_count
         context["is_warehouse"] = is_warehouse_user(self.request.user)
         return context
+
+
+# =========================================================================
+# WORKFLOW TRANSITION ACTIONS (PURE RBAC + THREADED EMAILS)
+# =========================================================================
+def get_pi_dispatch_thread_info(invoice, is_initial=False):
+    """
+    Returns (subject, headers) with a constant base Subject so Gmail/Outlook
+    group all dispatch emails for a Proforma Invoice into a single thread.
+    """
+    thread_msg_id = f"<dispatch-pi-{invoice.id}@oblutools.com>"
+    base_subject = f"Dispatch: PI #{invoice.id} - {invoice.customer.name}"
+
+    if is_initial:
+        subject = base_subject
+        headers = {"Message-ID": thread_msg_id}
+    else:
+        subject = f"Re: {base_subject}"
+        headers = {
+            "In-Reply-To": thread_msg_id,
+            "References": thread_msg_id,
+        }
+    return subject, headers
+
+
+def get_dispatch_email_thread_info(dispatch, status_label):
+    """Keeps existing callers working while keeping the base Subject identical."""
+    return get_pi_dispatch_thread_info(dispatch.invoice, is_initial=False)
 
 
 class DispatchDetailView(RBACViewMixin, TemplateView):
@@ -5966,22 +6323,44 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
             DispatchRequest.objects.select_related(
                 "invoice",
                 "invoice__customer",
-                "shipment_method"
+                "shipment_method",
             ),
-            pk=self.kwargs["pk"]
+            pk=self.kwargs["pk"],
         )
 
+        # Ensure every product line on the PI has a DispatchLineItem record
+        DispatchWorkflowService.ensure_line_items(dispatch)
+
+        shipments = list(
+            dispatch.shipments
+            .select_related("vendor", "shipment_method")
+            .prefetch_related("items__invoice_item__product", "packing_photos", "docket_photos")
+            .order_by("id")
+        )
+        warehouse_shipments = [s for s in shipments if s.source_type == "warehouse"]
+        vendor_shipments = [s for s in shipments if s.source_type == "vendor"]
+        primary_wh_shipment = warehouse_shipments[0] if warehouse_shipments else None
+
         context["dispatch"] = dispatch
+        context["shipments"] = shipments
+        context["warehouse_shipments"] = warehouse_shipments
+        context["vendor_shipments"] = vendor_shipments
+        context["warehouse_shipment"] = primary_wh_shipment
+        context["warehouse_action_status"] = (
+            primary_wh_shipment.status if primary_wh_shipment else dispatch.status
+        )
+        context["shipment_progress"] = dispatch.get_shipment_progress()
+        context["primary_tracking_url"] = dispatch.get_primary_tracking_url()
+        context["line_items"] = (
+            dispatch.line_items
+            .select_related("invoice_item__product", "vendor", "shipment")
+            .order_by("id")
+        )
+        context["vendors"] = Vendor.objects.filter(is_active=True).order_by("name")
+
         context["photos"] = dispatch.photos.all().order_by("-uploaded_at")
         context["remarks"] = dispatch.remarks.all()
         context["history"] = dispatch.history.all()
-
-        # try:
-        #     # context["invoice_file"] = dispatch.invoice_file
-        #     context["invoice_files"] = dispatch.invoice_files.all().order_by("-uploaded_at")
-        # except:
-        #     context["invoice_file"] = None
-
         context["invoice_files"] = (
             dispatch.invoice_files
             .select_related("uploaded_by")
@@ -5990,7 +6369,7 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
 
         try:
             context["warehouse_dispatch"] = dispatch.warehousedispatch
-        except:
+        except Exception:
             context["warehouse_dispatch"] = None
 
         if context["warehouse_dispatch"]:
@@ -6008,41 +6387,31 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
             .order_by("name")
         )
 
-        # Dynamic RBAC roles passed to template
         context["is_accountant"] = is_accounts_user(self.request.user)
         context["is_warehouse"] = is_warehouse_user(self.request.user)
+        context["is_admin_override"] = DispatchWorkflowService.is_admin_user(self.request.user)
 
-        # =====================================================================
-        # 🟢 OPTION 3: GENERATE 1-CLICK WHATSAPP SHARE URL
-        # =====================================================================
+        # 1-Click WhatsApp Share URL
         whatsapp_share_url = None
         warehouse_dispatch = context.get("warehouse_dispatch")
         customer = getattr(dispatch.invoice, "customer", None) if dispatch.invoice else None
+        primary_docket = (
+            (warehouse_dispatch.docket_number if warehouse_dispatch else None)
+            or (primary_wh_shipment.docket_number if primary_wh_shipment else None)
+            or next((s.docket_number for s in vendor_shipments if s.docket_number), None)
+        )
 
-        if customer and customer.phone and warehouse_dispatch and warehouse_dispatch.docket_number:
-            # 1. Clean customer phone (ensure 91 prefix for India)
+        if customer and customer.phone and primary_docket:
             raw_phone = re.sub(r"\D", "", str(customer.phone))
             if len(raw_phone) == 10:
                 clean_phone = f"91{raw_phone}"
             elif raw_phone.startswith("0") and len(raw_phone) == 11:
                 clean_phone = f"91{raw_phone[1:]}"
-            elif raw_phone.startswith("91") and len(raw_phone) >= 12:
-                clean_phone = raw_phone
             else:
                 clean_phone = raw_phone
 
-            # 2. Build shipment tracking link
-            docket = warehouse_dispatch.docket_number
             courier = dispatch.shipment_method.name if dispatch.shipment_method else "Courier"
-            tracking_link = ""
-            if dispatch.shipment_method and dispatch.shipment_method.tracking_url:
-                base_tracking = dispatch.shipment_method.tracking_url.strip()
-                if "{docket}" in base_tracking:
-                    tracking_link = base_tracking.replace("{docket}", docket)
-                else:
-                    tracking_link = f"{base_tracking}{docket}"
-
-            # 3. Construct professional pre-filled WhatsApp message
+            tracking_link = context["primary_tracking_url"]
             pi_label = f"PI #{dispatch.invoice.id}" if dispatch.invoice else "your invoice"
             msg_lines = [
                 f"Hello *{customer.name}*,",
@@ -6050,17 +6419,15 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
                 f"Your order for *{pi_label}* has been dispatched! 🚀",
                 "",
                 f"📦 *Courier:* {courier}",
-                f"🔢 *Docket No:* {docket}",
+                f"🔢 *Docket No:* {primary_docket}",
             ]
             if tracking_link:
                 msg_lines.append(f"📍 *Track Online:* {tracking_link}")
-
             msg_lines.extend([
                 "",
                 "Thank you for choosing *Oblu Healthcare LLP*!",
-                "For any queries, please feel free to reach out to us."
+                "For any queries, please feel free to reach out to us.",
             ])
-
             encoded_message = urllib.parse.quote("\n".join(msg_lines))
             whatsapp_share_url = f"https://wa.me/{clean_phone}?text={encoded_message}"
 
@@ -6068,47 +6435,20 @@ class DispatchDetailView(RBACViewMixin, TemplateView):
         return context
 
 
-
-# =========================================================================
-# WORKFLOW TRANSITION ACTIONS (PURE RBAC)
-# =========================================================================
-
-def get_dispatch_email_thread_info(dispatch, status_label):
-    """
-    Ensures all workflow emails for a single Proforma Invoice
-    share the same anchor Subject and RFC headers so Gmail/Outlook thread them.
-    """
-    thread_msg_id = f"<dispatch-pi-{dispatch.invoice.id}@oblutools.com>"
-    base_subject = f"Dispatch: PI #{dispatch.invoice.id} - {dispatch.invoice.customer.name}"
-
-    if status_label == "Packing Required":
-        # Initial email that starts the thread
-        subject = f"📦 {base_subject} [Packing Required]"
-        headers = {"Message-ID": thread_msg_id}
-    else:
-        # Subsequent replies attached to the initial email
-        subject = f"Re: 📦 {base_subject} [{status_label}]"
-        headers = {
-            "In-Reply-To": thread_msg_id,
-            "References": thread_msg_id,
-        }
-    return subject, headers
-
 class NotifyWarehouseView(RBACViewMixin, View):
     rbac_permission = "proforma.dispatch"
 
     def post(self, request, pk):
         if not is_accounts_user(request.user):
-            raise PermissionDenied("Only Accounts & Operations and Super Admin can notify the warehouse.")
+            raise PermissionDenied("Only Accounts & Operations and Super Admin can process dispatch assignments.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
 
-        # Supports both requested and initiated states
         if dispatch.status not in ["requested", "initiated"]:
             messages.error(request, "This dispatch is not in Requested or Initiated state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        invoice_number = request.POST.get("invoice_number")
+        invoice_number = request.POST.get("invoice_number", "").strip()
         shipment_method_id = request.POST.get("shipment_method")
         invoice_pdf = request.FILES.getlist("invoice_pdf")
 
@@ -6126,51 +6466,83 @@ class NotifyWarehouseView(RBACViewMixin, View):
 
         shipment_method = get_object_or_404(ShipmentMethod, pk=shipment_method_id)
 
+        # Read per-product source assignments (Warehouse vs 3rd-party Vendor)
+        assignments = {}
+        vendor_cache = {v.id: v for v in Vendor.objects.filter(is_active=True)}
+        for item in dispatch.invoice.items.all():
+            raw = request.POST.get(f"source_{item.id}", "warehouse")
+            if raw.startswith("vendor:"):
+                vid_str = raw.split(":", 1)[1]
+                vendor_obj = vendor_cache.get(int(vid_str)) if vid_str.isdigit() else None
+                if vendor_obj:
+                    assignments[item.id] = ("vendor", vendor_obj)
+                    continue
+            assignments[item.id] = ("warehouse", None)
+
         dispatch.invoice_number = invoice_number
         dispatch.shipment_method = shipment_method
-        dispatch.save()
+        dispatch.save(update_fields=["invoice_number", "shipment_method"])
 
         for pdf_file in invoice_pdf:
             DispatchInvoice.objects.create(
                 dispatch_request=dispatch,
                 pdf=pdf_file,
-                uploaded_by=request.user
+                uploaded_by=request.user,
             )
-        old_status = dispatch.status
-        dispatch.status = "waiting_for_packing"
-        dispatch.save()
 
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="waiting_for_packing",
-            changed_by=request.user
+        created_shipments = DispatchWorkflowService.create_shipments_from_assignments(
+            dispatch=dispatch,
+            invoice_number=invoice_number,
+            shipment_method=shipment_method,
+            assignments=assignments,
+            changed_by=request.user,
         )
 
+        has_warehouse = any(s.source_type == "warehouse" for s in created_shipments)
+        vendor_names = [s.vendor.name for s in created_shipments if s.source_type == "vendor" and s.vendor]
+
         try:
-            warehouse_emails = ["warehouse@obluhc.com"]
-            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com", "accounts@obluhc.com"]
-            if request.user.email and request.user.email not in cc_emails:
-                cc_emails.append(request.user.email)
-
-            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Required")
-            html = render_to_string("dispatch/warehouse_notification.html", {"dispatch": dispatch})
-            msg = EmailMultiAlternatives(
-                subject=subject,
-                body="Packing Required",
-                from_email="proforma@oblutools.com",
-                to=warehouse_emails,
-                cc=cc_emails,
-                headers=headers
-            )
-            msg.attach_alternative(html, "text/html")
-            msg.send(fail_silently=True)
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            if has_warehouse:
+                warehouse_emails = ["warehouse@obluhc.com"]
+                cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com", "accounts@obluhc.com"]
+                if request.user.email and request.user.email not in cc_emails:
+                    cc_emails.append(request.user.email)
+                html = render_to_string(
+                    "dispatch/warehouse_notification.html",
+                    {"dispatch": dispatch, "dispatch_url": dispatch_url},
+                )
+                extra_note = f"\nVendor shipments awaiting docket: {', '.join(vendor_names)}" if vendor_names else ""
+                DispatchWorkflowService.send_threaded_dispatch_email(
+                    dispatch=dispatch,
+                    body_text=f"Packing required for PI #{dispatch.invoice.id}.{extra_note}\nOpen: {dispatch_url}",
+                    html_content=html,
+                    to_emails=warehouse_emails,
+                    cc_emails=cc_emails,
+                )
+            else:
+                to_emails = ["accounts@obluhc.com"]
+                cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+                DispatchWorkflowService.send_threaded_dispatch_email(
+                    dispatch=dispatch,
+                    body_text=(
+                        f"3rd-party vendor shipment(s) created for PI #{dispatch.invoice.id}: "
+                        f"{', '.join(vendor_names) or 'Vendor'}.\n"
+                        f"Awaiting docket number entry: {dispatch_url}"
+                    ),
+                    to_emails=to_emails,
+                    cc_emails=cc_emails,
+                )
         except Exception as e:
-            logger.error(f"Warehouse notification email error: {e}")
+            logger.error(f"Dispatch notification email error: {e}")
 
-        messages.success(request, "Warehouse notified successfully.")
+        if has_warehouse and vendor_names:
+            messages.success(request, f"Warehouse notified & vendor shipment(s) created for: {', '.join(vendor_names)}.")
+        elif has_warehouse:
+            messages.success(request, "Warehouse notified successfully.")
+        else:
+            messages.success(request, f"Vendor shipment(s) created ({', '.join(vendor_names)}). Enter docket number to complete.")
         return redirect("dispatch_detail", pk=dispatch.id)
-
 
 
 class WarehousePackingSubmitView(RBACViewMixin, View):
@@ -6181,63 +6553,81 @@ class WarehousePackingSubmitView(RBACViewMixin, View):
             raise PermissionDenied("Only Warehouse staff can submit packing photos.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "waiting_for_packing":
+        if current_status != "waiting_for_packing":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        remark = request.POST.get("remark", "")
+        remark = request.POST.get("remark", "").strip()
+        weight_raw = request.POST.get("weight_kg", "").strip()
         photos = request.FILES.getlist("photos")
 
         if not photos:
             messages.error(request, "Please upload packing photos.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
+        if wh_shipment and weight_raw:
+            try:
+                wh_shipment.weight_kg = Decimal(weight_raw)
+            except Exception:
+                pass
+
         for photo in photos:
             DispatchPhoto.objects.create(
                 dispatch_request=dispatch,
+                shipment=wh_shipment,
                 image=photo,
-                uploaded_by=request.user
+                uploaded_by=request.user,
             )
+
+        if weight_raw and remark:
+            remark = f"Weight: {weight_raw} kg | {remark}"
+        elif weight_raw:
+            remark = f"Weight: {weight_raw} kg"
 
         if remark:
             DispatchRemark.objects.create(
                 dispatch_request=dispatch,
                 user=request.user,
-                message=remark
+                message=remark,
             )
 
-        old_status = dispatch.status
-        dispatch.status = "packed_awaiting_approval"
-        dispatch.save()
+        if wh_shipment:
+            wh_shipment.status = "packed_awaiting_approval"
+            wh_shipment.save()
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "packed_awaiting_approval"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status="packed_awaiting_approval",
+                changed_by=request.user,
+            )
 
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="packed_awaiting_approval",
-            changed_by=request.user
-        )
-
-        # Send Notification to Accounts + CC
         try:
             to_emails = ["accounts@obluhc.com"]
             cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
             if request.user.email and request.user.email not in cc_emails:
                 cc_emails.append(request.user.email)
-
-            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Submitted")
-            body_text = f"Packing photos have been submitted by the warehouse for PI #{dispatch.invoice.id}.\n\nPlease review and approve: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-            msg = EmailMultiAlternatives(
-                subject=subject,
-                body=body_text,
-                from_email="proforma@oblutools.com",
-                to=to_emails,
-                cc=cc_emails,
-                headers=headers
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            weight_line = f"\nWeight: {weight_raw} kg" if weight_raw else ""
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Packing photos have been submitted by the warehouse for PI #{dispatch.invoice.id}."
+                    f"{weight_line}\n\nPlease review and approve: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
             )
-            msg.send(fail_silently=True)
         except Exception as e:
             logger.error(f"Packing submission email error: {e}")
+
         messages.success(request, "Packing submitted successfully.")
         return redirect("dispatch_detail", pk=dispatch.id)
 
@@ -6250,39 +6640,41 @@ class ApprovePackingView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can approve packing.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "packed_awaiting_approval":
+        if current_status != "packed_awaiting_approval":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        old_status = dispatch.status
-        dispatch.status = "packing_approved"
-        dispatch.save()
+        if wh_shipment:
+            wh_shipment.status = "packing_approved"
+            wh_shipment.save(update_fields=["status"])
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "packing_approved"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status="packing_approved",
+                changed_by=request.user,
+            )
 
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="packing_approved",
-            changed_by=request.user
-        )
-
-        # Send Approval Notification to Warehouse + CC
         try:
             to_emails = ["warehouse@obluhc.com"]
-            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com",
-                         "accounts@obluhc.com"]
-
-            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Approved")
-            body_text = f"Packing has been approved for PI #{dispatch.invoice.id}.\nWarehouse may now hand over to carrier and enter docket number: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-            msg = EmailMultiAlternatives(
-                subject=subject,
-                body=body_text,
-                from_email="proforma@oblutools.com",
-                to=to_emails,
-                cc=cc_emails,
-                headers=headers
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com", "accounts@obluhc.com"]
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Packing has been approved for PI #{dispatch.invoice.id}.\n"
+                    f"Warehouse may now hand over to carrier and enter docket number: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
             )
-            msg.send(fail_silently=True)
         except Exception as e:
             logger.error(f"Packing approved email error: {e}")
 
@@ -6298,48 +6690,49 @@ class RejectPackingView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can reject packing.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "packed_awaiting_approval":
+        if current_status != "packed_awaiting_approval":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        rejection_remark = request.POST.get("rejection_remark", "")
-
+        rejection_remark = request.POST.get("rejection_remark", "").strip()
         if rejection_remark:
             DispatchRemark.objects.create(
                 dispatch_request=dispatch,
                 user=request.user,
-                message=f"PACKING REJECTED: {rejection_remark}"
+                message=f"PACKING REJECTED: {rejection_remark}",
             )
 
-        old_status = dispatch.status
-        dispatch.status = "waiting_for_packing"
-        dispatch.save()
+        if wh_shipment:
+            wh_shipment.status = "waiting_for_packing"
+            wh_shipment.save(update_fields=["status"])
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "waiting_for_packing"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status="waiting_for_packing",
+                changed_by=request.user,
+            )
 
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="waiting_for_packing",
-            changed_by=request.user
-        )
-
-        # Send Rejection Notification to Warehouse + CC
         try:
             to_emails = ["warehouse@obluhc.com"]
-            cc_emails = ["abhijay.obluhc@gmail.com", "accounts@obluhc.com",
-                         "operations@obluhc.com"]
-
-            subject, headers = get_dispatch_email_thread_info(dispatch, "Packing Rejected")
-            body_text = f"Packing for PI #{dispatch.invoice.id} was rejected by Accounts.\n\nReason:\n{rejection_remark}\n\nPlease check: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-            msg = EmailMultiAlternatives(
-                subject=subject,
-                body=body_text,
-                from_email="proforma@oblutools.com",
-                to=to_emails,
-                cc=cc_emails,
-                headers=headers
+            cc_emails = ["abhijay.obluhc@gmail.com", "accounts@obluhc.com", "operations@obluhc.com"]
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Packing for PI #{dispatch.invoice.id} was rejected by Accounts.\n\n"
+                    f"Reason:\n{rejection_remark}\n\nPlease check: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
             )
-            msg.send(fail_silently=True)
         except Exception as e:
             logger.error(f"Packing rejection email error: {e}")
 
@@ -6355,8 +6748,10 @@ class WarehouseDispatchView(RBACViewMixin, View):
             raise PermissionDenied("Only Warehouse staff can complete carrier dispatch.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "packing_approved":
+        if current_status != "packing_approved":
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
@@ -6371,13 +6766,13 @@ class WarehouseDispatchView(RBACViewMixin, View):
             messages.error(request, "Please upload at least one docket photo.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        warehouse_dispatch, created = WarehouseDispatch.objects.update_or_create(
+        warehouse_dispatch, _ = WarehouseDispatch.objects.update_or_create(
             dispatch_request=dispatch,
             defaults={
                 "docket_number": docket_number,
                 "dispatched_at": timezone.now(),
                 "dispatched_by": request.user,
-            }
+            },
         )
 
         DispatchStateHistory.objects.create(
@@ -6385,44 +6780,50 @@ class WarehouseDispatchView(RBACViewMixin, View):
             event_type="docket",
             from_status="",
             to_status=docket_number,
-            changed_by=request.user
+            changed_by=request.user,
         )
 
         for photo in docket_photos:
             DocketPhoto.objects.create(
                 warehouse_dispatch=warehouse_dispatch,
+                shipment=wh_shipment,
                 image=photo,
-                uploaded_by=request.user
+                uploaded_by=request.user,
             )
 
-        old_status = dispatch.status
-        dispatch.status = "dispatched_by_warehouse"
-        dispatch.save()
+        if wh_shipment:
+            wh_shipment.docket_number = docket_number
+            wh_shipment.dispatched_at = timezone.now()
+            wh_shipment.status = "dispatched_by_warehouse"
+            wh_shipment.save()
+            DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+        else:
+            old_status = dispatch.status
+            dispatch.status = "dispatched_by_warehouse"
+            dispatch.save(update_fields=["status"])
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                event_type="status",
+                from_status=old_status,
+                to_status="dispatched_by_warehouse",
+                changed_by=request.user,
+            )
 
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            event_type="status",
-            from_status=old_status,
-            to_status="dispatched_by_warehouse",
-            changed_by=request.user
-        )
-
-        # Send Carrier Handover Notification to Accounts + CC
         try:
             to_emails = ["accounts@obluhc.com"]
             cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
-
-            subject, headers = get_dispatch_email_thread_info(dispatch, f"Dispatched - Docket: {docket_number}")
-            body_text = f"PI #{dispatch.invoice.id} has been handed over to carrier.\nDocket Number: {docket_number}\n\nView details: https://oblutools.com/proforma/dispatch/{dispatch.id}/"
-            msg = EmailMultiAlternatives(
-                subject=subject,
-                body=body_text,
-                from_email="proforma@oblutools.com",
-                to=to_emails,
-                cc=cc_emails,
-                headers=headers
+            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            track_url = wh_shipment.get_tracking_url() if wh_shipment else dispatch.get_primary_tracking_url()
+            track_line = f"\nTrack Link: {track_url}" if track_url else ""
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"PI #{dispatch.invoice.id} (Our Warehouse) has been handed over to carrier.\n"
+                    f"Docket Number: {docket_number}{track_line}\n\nView details: {dispatch_url}"
+                ),
+                to_emails=to_emails,
+                cc_emails=cc_emails,
             )
-            msg.send(fail_silently=True)
         except Exception as e:
             logger.error(f"Dispatch marked email error: {e}")
 
@@ -6438,8 +6839,10 @@ class EditDocketNumberView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can edit the docket number.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        current_status = wh_shipment.status if wh_shipment else dispatch.status
 
-        if dispatch.status != "dispatched_by_warehouse":
+        if current_status != "dispatched_by_warehouse":
             messages.error(request, "Docket cannot be edited in the current dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
@@ -6457,16 +6860,151 @@ class EditDocketNumberView(RBACViewMixin, View):
 
         warehouse_dispatch.docket_number = new_docket_number
         warehouse_dispatch.save(update_fields=["docket_number"])
+        if wh_shipment:
+            wh_shipment.docket_number = new_docket_number
+            wh_shipment.save(update_fields=["docket_number"])
 
         DispatchStateHistory.objects.create(
             dispatch_request=dispatch,
             event_type="docket",
             from_status=old_docket_number,
             to_status=new_docket_number,
-            changed_by=request.user
+            changed_by=request.user,
         )
 
         messages.success(request, "Docket number updated successfully.")
+        return redirect("dispatch_detail", pk=dispatch.id)
+
+
+class VendorDocketSubmitView(RBACViewMixin, View):
+    rbac_permission = "proforma.dispatch"
+
+    def post(self, request, pk):
+        if not is_accounts_user(request.user):
+            raise PermissionDenied("Only Accounts & Operations and Super Admin can enter vendor docket details.")
+
+        shipment = get_object_or_404(
+            DispatchShipment.objects.select_related("dispatch_request__invoice__customer", "vendor", "shipment_method"),
+            pk=pk,
+            source_type="vendor",
+        )
+        dispatch = shipment.dispatch_request
+        docket_number = request.POST.get("docket_number", "").strip()
+        tracking_url = request.POST.get("tracking_url", "").strip()
+        docket_photos = request.FILES.getlist("docket_photos")
+
+        if not docket_number:
+            messages.error(request, "Docket number is required.")
+            return redirect("dispatch_detail", pk=dispatch.id)
+
+        now = timezone.now()
+        shipment.docket_number = docket_number
+        if tracking_url:
+            shipment.tracking_url_override = tracking_url
+        shipment.dispatched_at = shipment.dispatched_at or now
+        shipment.completed_at = now
+        shipment.status = "completed"
+        shipment.save()
+
+        if docket_photos:
+            wd, _ = WarehouseDispatch.objects.get_or_create(
+                dispatch_request=dispatch,
+                defaults={
+                    "docket_number": docket_number,
+                    "dispatched_at": now,
+                    "dispatched_by": request.user,
+                },
+            )
+            for photo in docket_photos:
+                DocketPhoto.objects.create(
+                    warehouse_dispatch=wd,
+                    shipment=shipment,
+                    image=photo,
+                    uploaded_by=request.user,
+                )
+
+        DispatchStateHistory.objects.create(
+            dispatch_request=dispatch,
+            event_type="docket",
+            from_status=shipment.vendor.name if shipment.vendor else "Vendor",
+            to_status=f"{docket_number} (Completed)",
+            changed_by=request.user,
+        )
+
+        new_overall = DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+
+        try:
+            recipients = []
+            if dispatch.requested_by and dispatch.requested_by.email:
+                recipients.append(dispatch.requested_by.email)
+            if not recipients:
+                recipients = ["accounts@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            track_url = shipment.get_tracking_url()
+            track_line = f"\nTrack Link: {track_url}" if track_url else ""
+            status_note = "FULLY COMPLETED" if new_overall == "completed" else "PARTIALLY DISPATCHED"
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Vendor shipment ({shipment.source_label}) completed for PI #{dispatch.invoice.id} "
+                    f"({dispatch.invoice.customer.name}).\n"
+                    f"Overall Status: {status_note}\n"
+                    f"Docket Number: {docket_number}{track_line}"
+                ),
+                to_emails=recipients,
+                cc_emails=cc_emails,
+            )
+        except Exception as e:
+            logger.error(f"Vendor docket email error: {e}")
+
+        messages.success(request, f"{shipment.source_label} shipment completed with docket {docket_number}.")
+        return redirect("dispatch_detail", pk=dispatch.id)
+
+
+class CompleteShipmentView(RBACViewMixin, View):
+    rbac_permission = "proforma.dispatch"
+
+    def post(self, request, pk):
+        if not is_accounts_user(request.user):
+            raise PermissionDenied("Only Accounts & Operations and Super Admin can complete shipments.")
+
+        shipment = get_object_or_404(
+            DispatchShipment.objects.select_related("dispatch_request__invoice__customer", "shipment_method"),
+            pk=pk,
+        )
+        dispatch = shipment.dispatch_request
+        shipment.status = "completed"
+        shipment.completed_at = timezone.now()
+        shipment.save(update_fields=["status", "completed_at"])
+
+        new_overall = DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+
+        try:
+            recipients = []
+            if dispatch.requested_by and dispatch.requested_by.email:
+                recipients.append(dispatch.requested_by.email)
+            if not recipients:
+                recipients = ["accounts@obluhc.com"]
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            tracking_lines = "\n".join(DispatchWorkflowService.build_tracking_summary_lines(dispatch)) or f"Docket: {shipment.docket_number or 'N/A'}"
+            status_note = "FULLY COMPLETED" if new_overall == "completed" else "PARTIALLY DISPATCHED"
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"{shipment.source_label} shipment completed for PI #{dispatch.invoice.id} "
+                    f"({dispatch.invoice.customer.name}).\n"
+                    f"Overall Status: {status_note}\n\n{tracking_lines}"
+                ),
+                to_emails=recipients,
+                cc_emails=cc_emails,
+            )
+        except Exception as e:
+            logger.error(f"Complete shipment email error: {e}")
+
+        if new_overall == "completed":
+            messages.success(request, "All shipments completed — invoice is now Fully Dispatched!")
+        else:
+            messages.success(request, f"{shipment.source_label} completed. Overall status: Partially Dispatched.")
         return redirect("dispatch_detail", pk=dispatch.id)
 
 
@@ -6478,60 +7016,101 @@ class CompleteDispatchView(RBACViewMixin, View):
             raise PermissionDenied("Only Accounts & Operations and Super Admin can complete dispatch.")
 
         dispatch = get_object_or_404(DispatchRequest, pk=pk)
+        admin_override = DispatchWorkflowService.is_admin_user(request.user)
+        wh_shipment = DispatchWorkflowService.get_primary_warehouse_shipment(dispatch)
+        is_normal_warehouse_close = (
+            dispatch.status == "dispatched_by_warehouse"
+            or (wh_shipment is not None and wh_shipment.status == "dispatched_by_warehouse")
+        )
 
-        if dispatch.status != "dispatched_by_warehouse":
+        # Normal users must wait until Warehouse finishes dispatch; Admins can complete anytime!
+        if not is_normal_warehouse_close and not admin_override:
             messages.error(request, "Invalid dispatch state.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
         old_status = dispatch.status
-        dispatch.status = "completed"
-        dispatch.save()
-
-        DispatchStateHistory.objects.create(
-            dispatch_request=dispatch,
-            from_status=old_status,
-            to_status="completed",
-            changed_by=request.user
-        )
-
         invoice = dispatch.invoice
-        invoice.dispatch_status = "dispatched"
-        invoice.dispatched_at = timezone.now()
-        invoice.save()
+        now = timezone.now()
+        complete_mode = request.POST.get("complete_mode", "full")
+        force_reason = request.POST.get("force_reason", "").strip()
 
-        # Send Completion Notification to Salesperson + CC
+        if is_normal_warehouse_close and complete_mode != "partial" and not force_reason:
+            # Standard step: complete the warehouse shipment and auto-recompute overall status
+            if wh_shipment:
+                wh_shipment.status = "completed"
+                wh_shipment.completed_at = now
+                wh_shipment.save(update_fields=["status", "completed_at"])
+                new_status = DispatchWorkflowService.sync_dispatch_overall_status(dispatch, changed_by=request.user)
+            else:
+                new_status = "completed"
+                dispatch.status = "completed"
+                dispatch.save(update_fields=["status"])
+                DispatchStateHistory.objects.create(
+                    dispatch_request=dispatch,
+                    from_status=old_status,
+                    to_status="completed",
+                    changed_by=request.user,
+                )
+                invoice.dispatch_status = "dispatched"
+                invoice.dispatched_at = now
+                invoice.save(update_fields=["dispatch_status", "dispatched_at"])
+        else:
+            # Admin Override (Partial or Full anytime)
+            if not admin_override:
+                raise PermissionDenied("Only Admin can force-complete before all steps finish.")
+
+            if complete_mode == "partial":
+                new_status = "partially_dispatched"
+                invoice_status = "partially_dispatched"
+            else:
+                dispatch.shipments.exclude(status__in=["completed", "cancelled"]).update(
+                    status="completed",
+                    completed_at=now,
+                )
+                new_status = "completed"
+                invoice_status = "dispatched"
+                invoice.dispatched_at = invoice.dispatched_at or now
+
+            dispatch.status = new_status
+            dispatch.save(update_fields=["status"])
+            invoice.dispatch_status = invoice_status
+            invoice.save(update_fields=["dispatch_status", "dispatched_at"])
+
+            note = f"{new_status} (Admin Override" + (f": {force_reason})" if force_reason else ")")
+            DispatchStateHistory.objects.create(
+                dispatch_request=dispatch,
+                from_status=old_status,
+                to_status=note,
+                changed_by=request.user,
+            )
+
         try:
             recipients = []
             if dispatch.requested_by and dispatch.requested_by.email:
                 recipients.append(dispatch.requested_by.email)
             if not recipients:
                 recipients = ["accounts@obluhc.com"]
-
-            cc_emails = ["abhijay.obluhc@gmail.com","operations@obluhc.com",]
-
-            subject, headers = get_dispatch_email_thread_info(dispatch, "Completed")
-            docket_no = getattr(dispatch, 'warehouse_dispatch', None) and dispatch.warehouse_dispatch.docket_number or 'N/A'
-            body_text = f"Your dispatch request for PI #{invoice.id} ({invoice.customer.name}) has been completed.\nDocket Number: {docket_no}"
-            msg = EmailMultiAlternatives(
-                subject=subject,
-                body=body_text,
-                from_email="proforma@oblutools.com",
-                to=recipients,
-                cc=cc_emails,
-                headers=headers
+            cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
+            tracking_summary = "\n".join(DispatchWorkflowService.build_tracking_summary_lines(dispatch)) or "Docket: N/A"
+            label = "COMPLETED" if new_status == "completed" else "PARTIALLY DISPATCHED"
+            DispatchWorkflowService.send_threaded_dispatch_email(
+                dispatch=dispatch,
+                body_text=(
+                    f"Your dispatch request for PI #{invoice.id} ({invoice.customer.name}) is now {label}.\n\n"
+                    f"{tracking_summary}"
+                ),
+                to_emails=recipients,
+                cc_emails=cc_emails,
             )
-            msg.send(fail_silently=True)
         except Exception as e:
             logger.error(f"Complete dispatch email error: {e}")
 
-        messages.success(request, "Dispatch completed successfully.")
+        if new_status == "completed":
+            messages.success(request, "Dispatch completed successfully.")
+        else:
+            messages.success(request, "Dispatch marked as Partially Dispatched.")
         return redirect("dispatch_detail", pk=dispatch.id)
-#price and courier tier management page
-#price and courier tier management page
 
-# ============================================================================
-# MASTER PRODUCT PRICING & TIER MANAGEMENT (ACCOUNTS & SUPERUSER ONLY)
-# ============================================================================
 
 #price and courier tier management page
 #price and courier tier management page
