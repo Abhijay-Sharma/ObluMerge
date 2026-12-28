@@ -61,3 +61,23 @@ class DispatchRemarkAdmin(admin.ModelAdmin):
 @admin.register(DispatchStateHistory)
 class DispatchStateHistoryAdmin(admin.ModelAdmin):
     list_display = ("id", "dispatch_request", "event_type", "from_status", "to_status", "changed_by", "changed_at")
+
+
+@admin.register(Vendor)
+class VendorAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "email", "is_active")
+    list_editable = ("is_active",)
+    search_fields = ("name", "email")
+
+
+@admin.register(DispatchShipment)
+class DispatchShipmentAdmin(admin.ModelAdmin):
+    list_display = ("id", "dispatch_request", "source_type", "vendor", "invoice_number", "docket_number", "status", "created_at")
+    list_filter = ("source_type", "vendor", "status")
+    search_fields = ("dispatch_request__invoice__id", "invoice_number", "docket_number")
+
+
+@admin.register(DispatchLineItem)
+class DispatchLineItemAdmin(admin.ModelAdmin):
+    list_display = ("id", "dispatch_request", "invoice_item", "source_type", "vendor", "shipment")
+    list_filter = ("source_type", "vendor")

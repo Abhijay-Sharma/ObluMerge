@@ -3,7 +3,7 @@
 {% block content %}
 
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
   :root {
     --navy:      #0F1C2E;
@@ -25,28 +25,67 @@
     --border:    #D4DFE9;
     --text-primary:   #0F1C2E;
     --text-secondary: #4A6080;
-    --text-muted:     #8BA4BE;
-    --radius-sm: 6px;
+    --text-muted:     #7C93AC;
+    --radius-sm: 7px;
     --radius:    10px;
     --radius-lg: 16px;
-    --shadow-sm: 0 1px 3px rgba(15,28,46,0.08);
-    --shadow:    0 4px 16px rgba(15,28,46,0.10);
+    --shadow-sm: 0 1px 3px rgba(15,28,46,0.07);
+    --shadow:    0 4px 16px rgba(15,28,46,0.09);
   }
 
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  .db-page, .db-page * { box-sizing: border-box; }
 
   .db-page {
-    font-family: 'Inter', -apple-system, sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     background: #F4F7FB;
     color: var(--text-primary);
     min-height: 100vh;
-    padding: 32px 0 64px;
+    padding: 24px 0 64px;
+    overflow-x: hidden;
+  }
+
+  /* Reset global styles inherited from proforma_invoice/base.html */
+  .db-page h1.db-page-title {
+    background: none;
+    -webkit-background-clip: initial;
+    -webkit-text-fill-color: var(--navy);
+    text-align: left;
+    margin: 0;
+  }
+  .db-page input[type="text"],
+  .db-page select,
+  .db-page button {
+    margin: 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    box-shadow: none;
   }
 
   .db-container {
-    max-width: 1100px;
+    max-width: 1280px;
     margin: 0 auto;
-    padding: 0 24px;
+    padding: 0 20px;
+  }
+
+  /* ── BACK BUTTON ─────────────────────────────── */
+  .db-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    background: var(--white);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.15s;
+    margin-bottom: 14px;
+  }
+  .db-back-btn:hover {
+    background: var(--cloud);
+    color: var(--navy);
+    border-color: var(--steel);
   }
 
   /* ── PAGE HEADER ─────────────────────────────── */
@@ -54,7 +93,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    margin-bottom: 28px;
+    margin-bottom: 22px;
     gap: 16px;
     flex-wrap: wrap;
   }
@@ -64,31 +103,38 @@
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--text-muted);
-    margin-bottom: 6px;
+    margin-bottom: 5px;
   }
   .db-page-title {
     font-size: 26px;
     font-weight: 700;
     color: var(--navy);
     letter-spacing: -0.3px;
+    line-height: 1.2;
   }
 
   /* ── STAT PILLS ──────────────────────────────── */
   .db-stats {
     display: flex;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .db-stat {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 10px 18px;
+    padding: 10px 16px;
     background: var(--white);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow-sm);
-    min-width: 80px;
+    min-width: 82px;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.12s;
+  }
+  .db-stat:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
   }
   .db-stat__num {
     font-size: 20px;
@@ -103,14 +149,14 @@
   .db-stat__label {
     font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-muted);
     margin-top: 4px;
     white-space: nowrap;
   }
 
-  /* ── CARD ────────────────────────────────────── */
+  /* ── MAIN CARD ───────────────────────────────── */
   .db-card {
     background: var(--white);
     border: 1px solid var(--border);
@@ -120,11 +166,16 @@
   }
   .db-card__header {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px 24px;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 22px;
     border-bottom: 1px solid var(--border);
     background: #FAFCFE;
+  }
+  .db-card__top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
   }
@@ -134,123 +185,194 @@
     gap: 10px;
   }
   .db-card__icon {
-    width: 32px; height: 32px;
+    width: 34px; height: 34px;
     border-radius: var(--radius-sm);
     background: var(--accent-lt);
     color: var(--accent);
     display: flex; align-items: center; justify-content: center;
-    font-size: 15px;
+    font-size: 16px;
     flex-shrink: 0;
   }
   .db-card__title {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 14px;
+    font-weight: 700;
     color: var(--text-primary);
   }
   .db-card__subtitle {
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--text-muted);
     margin-top: 1px;
   }
 
-  /* ── SEARCH / FILTER BAR ─────────────────────── */
-  .db-filter-bar {
+  /* ── VIEW TOGGLE & CARD CONTROLS ─────────────── */
+  .db-header-controls {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
+  }
+  .db-view-toggle {
+    display: inline-flex;
+    background: var(--cloud);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 3px;
+    gap: 2px;
+  }
+  .db-page button.db-view-btn {
+    padding: 5px 12px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s;
+  }
+  .db-page button.db-view-btn.is-active {
+    background: var(--white);
+    color: var(--navy);
+    box-shadow: 0 1px 2px rgba(15,28,46,0.10);
+  }
+  .db-page button.db-expand-all-btn {
+    padding: 6px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    gap: 4px;
+  }
+  .db-page button.db-expand-all-btn:hover {
+    background: var(--cloud);
+    color: var(--navy);
+  }
+  .db-page button.db-expand-all-btn.is-visible {
+    display: inline-flex;
+  }
+
+  /* ── FILTER BAR ──────────────────────────────── */
+  .db-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(220px, 1.5fr) repeat(3, minmax(145px, 1fr)) auto;
+    gap: 10px;
+    align-items: center;
   }
   .db-search {
     position: relative;
+    width: 100%;
   }
   .db-search__icon {
     position: absolute;
-    left: 10px; top: 50%;
+    left: 11px; top: 50%;
     transform: translateY(-50%);
     color: var(--text-muted);
     font-size: 13px;
     pointer-events: none;
   }
-  .db-search input {
-    padding: 7px 12px 7px 30px;
+  .db-page .db-search input {
+    width: 100%;
+    padding: 8px 30px 8px 32px;
     border: 1.5px solid var(--border);
     border-radius: var(--radius-sm);
     font-size: 12.5px;
-    font-family: 'Inter', sans-serif;
     color: var(--text-primary);
     background: var(--white);
     outline: none;
-    width: 200px;
     transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .db-search input:focus {
+  .db-page .db-search input:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(30,111,217,0.1);
   }
+  .db-page button.db-search__clear {
+    position: absolute;
+    right: 7px; top: 50%;
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    padding: 2px 5px;
+    cursor: pointer;
+    display: none;
+    border-radius: 4px;
+  }
+  .db-page button.db-search__clear.is-visible { display: inline-flex; }
+  .db-page button.db-search__clear:hover { color: var(--navy); background: var(--cloud); }
 
-    /* ── BACK BUTTON ─────────────────────────────── */
-  .db-back-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 14px;
-    background: var(--white);
+  .db-page select.db-filter-select {
+    width: 100%;
+    padding: 8px 10px;
     border: 1.5px solid var(--border);
     border-radius: var(--radius-sm);
-    color: var(--text-secondary);
     font-size: 12.5px;
-    font-weight: 600;
-    text-decoration: none;
-    transition: all 0.15s;
-    margin-bottom: 16px;
-  }
-  .db-back-btn:hover {
-    background: var(--cloud);
-    color: var(--navy);
-    border-color: var(--steel);
-  }
-
-  /* ── DATE & STATUS FILTERS ───────────────────── */
-  .db-filter-select, .db-date-input {
-    padding: 6px 10px;
-    border: 1.5px solid var(--border);
-    border-radius: var(--radius-sm);
-    font-size: 12px;
-    font-family: 'Inter', sans-serif;
+    font-weight: 500;
     color: var(--text-primary);
     background: var(--white);
     outline: none;
+    cursor: pointer;
   }
-  .db-filter-select:focus, .db-date-input:focus {
+  .db-page select.db-filter-select:focus {
     border-color: var(--accent);
   }
-  .db-date-group {
+
+  .db-page button.db-btn-reset {
+    padding: 8px 12px;
+    background: var(--cloud);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .db-page button.db-btn-reset:hover {
+    background: var(--danger-lt);
+    color: var(--danger);
+    border-color: #f5b7b1;
+  }
+
+  .db-filter-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .db-filter-meta strong { color: var(--navy); }
+  .db-priority-note {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 11.5px;
-    color: var(--text-secondary);
-    font-weight: 500;
+    color: var(--text-muted);
   }
-  .db-btn-reset {
-    padding: 6px 10px;
-    background: #f1f5f9;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--text-secondary);
-    font-size: 12px;
-    cursor: pointer;
-    font-weight: 500;
-    transition: background 0.15s;
-  }
-  .db-btn-reset:hover {
-    background: var(--danger-lt);
-    color: var(--danger);
-    border-color: var(--danger);
+  .db-priority-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #F59E0B;
+    display: inline-block;
   }
 
-  /* ── TABLE ───────────────────────────────────── */
-  .db-table-wrap { overflow-x: auto; }
+  /* ── TABLE VIEW ──────────────────────────────── */
+  .db-table-wrap {
+    overflow-x: auto;
+    display: block;
+  }
+  .db-table-wrap.is-hidden { display: none; }
 
   .db-table {
     width: 100%;
@@ -259,7 +381,7 @@
   }
   .db-table thead th {
     text-align: left;
-    padding: 11px 16px;
+    padding: 11px 14px;
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.08em;
@@ -269,24 +391,48 @@
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
   }
-  .db-table thead th:first-child { padding-left: 24px; }
-  .db-table thead th:last-child  { padding-right: 24px; text-align: right; }
+  .db-table thead th:first-child { padding-left: 22px; }
+  .db-table thead th:last-child  { padding-right: 22px; text-align: right; }
 
   .db-table tbody tr {
     border-bottom: 1px solid var(--border);
     transition: background 0.1s;
-    cursor: default;
   }
   .db-table tbody tr:last-child { border-bottom: none; }
   .db-table tbody tr:hover { background: #F5F8FD; }
 
+  .db-table tbody tr.db-row--action-needed {
+    background: #FFFDF7;
+    box-shadow: inset 3px 0 0 #F59E0B;
+  }
+  .db-table tbody tr.db-row--action-needed:hover {
+    background: #FEF9EC;
+  }
+  .db-table tbody tr.db-row--completed {
+    background: #FAFBFD;
+    opacity: 0.85;
+  }
+
   .db-table tbody td {
-    padding: 14px 16px;
+    padding: 13px 14px;
     vertical-align: middle;
     color: var(--text-secondary);
   }
-  .db-table tbody td:first-child { padding-left: 24px; }
-  .db-table tbody td:last-child  { padding-right: 24px; text-align: right; }
+  .db-table tbody td:first-child { padding-left: 22px; }
+  .db-table tbody td:last-child  { padding-right: 22px; text-align: right; }
+
+  .db-date-main {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .db-date-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 1px;
+    white-space: nowrap;
+  }
 
   /* PI / Invoice number */
   .db-mono {
@@ -297,15 +443,14 @@
     text-decoration: none;
   }
   .db-mono:hover { text-decoration: underline; }
-  .db-mono--muted {
-    color: var(--text-muted);
-  }
+  .db-mono--muted { color: var(--text-muted); }
 
   /* Customer name */
   .db-customer {
     font-weight: 600;
     color: var(--text-primary);
     font-size: 13px;
+    line-height: 1.35;
   }
 
   /* Status badge */
@@ -317,7 +462,7 @@
     border-radius: 100px;
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.02em;
     white-space: nowrap;
   }
   .db-badge::before {
@@ -332,13 +477,15 @@
   .db-badge--packing::before   { background: var(--info); }
   .db-badge--review       { background: var(--warning-lt); color: var(--warning); }
   .db-badge--review::before    { background: #F59E0B; }
-  .db-badge--approved     { background: var(--accent-lt);  color: var(--accent);   }
+  .db-badge--approved     { background: var(--accent-lt);  color: var(--accent); }
   .db-badge--approved::before  { background: var(--accent); }
   .db-badge--dispatched   { background: var(--success-lt); color: var(--success); }
   .db-badge--dispatched::before { background: var(--success); }
-  .db-badge--completed    { background: var(--success-lt); color: var(--success); }
-  .db-badge--completed::before { background: var(--success); }
-  .db-badge--waiting      { background: var(--cloud);      color: var(--steel); }
+  .db-badge--completed    { background: #E9EFF6;           color: #475569; }
+  .db-badge--completed::before { background: #64748B; }
+  .db-badge--rejected     { background: var(--danger-lt);  color: var(--danger); }
+  .db-badge--rejected::before  { background: var(--danger); }
+  .db-badge--waiting      { background: var(--cloud);      color: var(--slate); }
   .db-badge--waiting::before   { background: var(--steel); }
 
   /* Time in stage */
@@ -346,55 +493,303 @@
     font-family: 'JetBrains Mono', monospace;
     font-size: 12px;
     color: var(--text-muted);
+    white-space: nowrap;
   }
-  .db-time--urgent { color: var(--danger); font-weight: 600; }
 
   /* Action buttons */
   .db-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
-    padding: 7px 14px;
+    padding: 7px 13px;
     border-radius: var(--radius-sm);
     font-size: 12px;
     font-weight: 600;
-    font-family: 'Inter', sans-serif;
     border: 1.5px solid transparent;
     cursor: pointer;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     transition: all 0.15s;
     text-decoration: none;
     white-space: nowrap;
   }
-  .db-btn--primary  { background: var(--accent);   color: #fff; border-color: var(--accent); }
-  .db-btn--primary:hover  { background: #1560c0; }
-  .db-btn--success  { background: var(--success);  color: #fff; border-color: var(--success); }
-  .db-btn--success:hover  { background: #0a6045; }
-  .db-btn--warning  { background: #D97706;          color: #fff; border-color: #D97706; }
-  .db-btn--warning:hover  { background: #b45309; }
+  .db-btn--primary  { background: var(--accent);  color: #fff; border-color: var(--accent); }
+  .db-btn--primary:hover  { background: #1560c0; color: #fff; }
+  .db-btn--success  { background: var(--success); color: #fff; border-color: var(--success); }
+  .db-btn--success:hover  { background: #0a6045; color: #fff; }
+  .db-btn--warning  { background: #D97706;        color: #fff; border-color: #D97706; }
+  .db-btn--warning:hover  { background: #b45309; color: #fff; }
+  .db-btn--ghost {
+    background: var(--white);
+    color: var(--text-secondary);
+    border-color: var(--border);
+  }
+  .db-btn--ghost:hover {
+    background: var(--cloud);
+    color: var(--navy);
+  }
 
   .db-waiting-label {
     font-size: 12px;
     color: var(--text-muted);
     font-style: italic;
+    white-space: nowrap;
   }
 
-  /* Empty state */
+  /* ── EXPANDABLE CARD VIEW ────────────────────── */
+  .db-cards-wrap {
+    display: none;
+    padding: 14px 16px;
+    gap: 10px;
+    flex-direction: column;
+    background: #F8FAFC;
+  }
+  .db-cards-wrap.is-visible {
+    display: flex;
+  }
+
+  .db-dcard {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .db-dcard.db-dcard--action-needed {
+    border-left: 4px solid #F59E0B;
+  }
+  .db-dcard.db-dcard--completed {
+    opacity: 0.88;
+    background: #FCFDFE;
+  }
+  .db-dcard.is-open {
+    border-color: var(--accent);
+    box-shadow: var(--shadow);
+  }
+
+  .db-dcard__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 14px;
+    cursor: pointer;
+    user-select: none;
+    background: transparent;
+  }
+  .db-dcard__summary:hover {
+    background: #F8FBFF;
+  }
+  .db-dcard__summary-main {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1;
+  }
+  .db-dcard__top-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .db-dcard__date {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .db-dcard__customer {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--navy);
+    line-height: 1.3;
+    word-break: break-word;
+  }
+  .db-dcard__subline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .db-dcard__summary-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .db-dcard__action-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .db-dcard__action-pill--primary { background: var(--accent-lt); color: var(--accent); }
+  .db-dcard__action-pill--success { background: var(--success-lt); color: var(--success); }
+  .db-dcard__action-pill--warning { background: var(--warning-lt); color: var(--warning); }
+
+  .db-dcard__chevron {
+    width: 26px; height: 26px;
+    border-radius: 6px;
+    background: var(--cloud);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    transition: transform 0.2s ease, background 0.15s;
+    flex-shrink: 0;
+  }
+  .db-dcard.is-open .db-dcard__chevron {
+    transform: rotate(180deg);
+    background: var(--accent-lt);
+    color: var(--accent);
+  }
+
+  .db-dcard__body {
+    display: none;
+    border-top: 1px solid var(--border);
+    padding: 14px;
+    background: #FAFCFE;
+  }
+  .db-dcard.is-open .db-dcard__body {
+    display: block;
+  }
+  .db-dcard__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    margin-bottom: 14px;
+  }
+  .db-dcard__field-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+  .db-dcard__field-val {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    word-break: break-word;
+  }
+  .db-dcard__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+    flex-wrap: wrap;
+  }
+  .db-dcard__footer .db-btn {
+    flex: 1;
+    min-width: 140px;
+    padding: 9px 14px;
+  }
+
+  /* ── EMPTY STATE ─────────────────────────────── */
   .db-empty {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 56px 24px;
-    gap: 10px;
+    padding: 52px 24px;
+    gap: 8px;
     color: var(--text-muted);
     font-size: 13px;
+    text-align: center;
   }
   .db-empty span { font-size: 32px; }
   .db-empty strong { color: var(--text-secondary); font-size: 14px; }
 
-  @media (max-width: 700px) {
-    .db-search input { width: 160px; }
+  /* ── PAGINATION ──────────────────────────────── */
+  .db-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 22px;
+    border-top: 1px solid var(--border);
+    background: #FAFCFE;
+    flex-wrap: wrap;
+  }
+  .db-pagination__info {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .db-pagination__controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .db-page button.db-pg-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--white);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+  }
+  .db-page button.db-pg-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-lt);
+  }
+  .db-page button.db-pg-btn.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .db-page button.db-pg-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .db-pg-ellipsis {
+    padding: 0 4px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  /* ── RESPONSIVE ──────────────────────────────── */
+  @media (max-width: 960px) {
+    .db-filter-bar {
+      grid-template-columns: 1fr 1fr;
+    }
+    .db-search {
+      grid-column: 1 / -1;
+    }
+    .db-page button.db-btn-reset {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .db-page { padding: 16px 0 48px; }
+    .db-container { padding: 0 12px; }
+    .db-page-title { font-size: 21px; }
+    .db-stats { width: 100%; }
+    .db-stat { flex: 1; min-width: 70px; padding: 8px 10px; }
+    .db-card__header { padding: 14px; }
+    .db-filter-bar { grid-template-columns: 1fr; gap: 8px; }
+    .db-cards-wrap { padding: 10px; }
+    .db-dcard__grid { grid-template-columns: 1fr 1fr; }
+    .db-pagination { padding: 12px 14px; justify-content: center; }
+    .db-pagination__info { width: 100%; text-align: center; }
   }
 </style>
 
@@ -404,11 +799,12 @@
   <!-- ── RBAC GUARD: ACCOUNTS / FINANCE & ADMIN ONLY ───────────────── -->
   {% if is_accountant or "admin" in user_roles or "accounts_operations" in user_roles or request.user.is_superuser %}
 
-      <div>
+  <div>
     <a href="{% url 'home' %}" class="db-back-btn">
       ← Back to Menu
     </a>
   </div>
+
   <!-- ── PAGE HEADER ──────────────────────────────── -->
   <div class="db-page-header">
     <div>
@@ -416,61 +812,146 @@
       <h1 class="db-page-title">Dispatch Dashboard</h1>
     </div>
     <div class="db-stats">
-      <div class="db-stat">
-        <span class="db-stat__num db-stat__num--yellow">
-          {{ dispatches|length }}
-        </span>
+      <div class="db-stat" onclick="dbQuickActionFilter('all')" title="Show all dispatches">
+        <span class="db-stat__num" id="stat-total">{{ dispatches|length }}</span>
         <span class="db-stat__label">Total</span>
       </div>
-      <div class="db-stat">
-        <span class="db-stat__num db-stat__num--blue">
-          {{ dispatches|length }}
-        </span>
-        <span class="db-stat__label">Active</span>
+      <div class="db-stat" onclick="dbQuickActionFilter('action_required')" title="Filter dispatches needing accounts action">
+        <span class="db-stat__num db-stat__num--yellow" id="stat-action">0</span>
+        <span class="db-stat__label">Action Needed</span>
+      </div>
+      <div class="db-stat" onclick="dbQuickActionFilter('active')" title="Filter ongoing dispatches">
+        <span class="db-stat__num db-stat__num--blue" id="stat-active">0</span>
+        <span class="db-stat__label">In Progress</span>
+      </div>
+      <div class="db-stat" onclick="dbQuickActionFilter('completed')" title="Filter completed dispatches">
+        <span class="db-stat__num db-stat__num--green" id="stat-completed">0</span>
+        <span class="db-stat__label">Completed</span>
       </div>
     </div>
   </div>
 
-  <!-- ── TABLE CARD ───────────────────────────────── -->
+  <!-- ── MAIN CARD ────────────────────────────────── -->
   <div class="db-card">
     <div class="db-card__header">
-      <div class="db-card__header-left">
-        <div class="db-card__icon">📊</div>
-        <div>
-          <div class="db-card__title">All Dispatches</div>
-          <div class="db-card__subtitle">Dispatches requiring accounts action are highlighted</div>
+      <div class="db-card__top-row">
+        <div class="db-card__header-left">
+          <div class="db-card__icon">📊</div>
+          <div>
+            <div class="db-card__title">All Dispatches</div>
+            <div class="db-card__subtitle">Pending &amp; ongoing procedures appear first; completed dispatches appear below</div>
+          </div>
+        </div>
+
+        <div class="db-header-controls">
+          <button type="button" id="db-expand-all-btn" class="db-expand-all-btn" onclick="dbToggleExpandAll()">
+            ▾ Expand All
+          </button>
+          <div class="db-view-toggle" role="group" aria-label="View mode">
+            <button type="button" id="btn-view-table" class="db-view-btn" onclick="dbSetView('table')">
+              ☰ Table
+            </button>
+            <button type="button" id="btn-view-cards" class="db-view-btn" onclick="dbSetView('cards')">
+              ▤ Cards
+            </button>
+          </div>
         </div>
       </div>
 
-
-      <div class="db-filter-bar">
+      <!-- ── FILTER BAR ─────────────────────────────── -->
+      <div class="db-filter-bar" style="grid-template-columns: minmax(200px, 1.4fr) repeat(4, minmax(135px, 1fr)) auto;">
         <div class="db-search">
           <span class="db-search__icon">🔍</span>
-          <input type="text" id="db-search-input" placeholder="Search customer, PI…" oninput="dbFilterTable(this.value)">
+          <input
+            type="text"
+            id="db-search-input"
+            placeholder="Search customer, PI #, invoice, docket, vendor…"
+            oninput="dbOnFilterChange()"
+          >
+          <button type="button" id="db-search-clear" class="db-search__clear" onclick="dbClearSearch()" title="Clear search">✕</button>
         </div>
+
+        <select id="db-filter-source" class="db-filter-select" onchange="dbOnFilterChange()" aria-label="Filter by source or vendor">
+          <option value="">All Sources (Warehouse &amp; Vendors)</option>
+          <option value="our warehouse">🏢 Our Warehouse</option>
+          {% for v in vendors %}
+            <option value="{{ v.name|lower }}">🏭 {{ v.name }}</option>
+          {% endfor %}
+        </select>
+
+        <select id="db-filter-status" class="db-filter-select" onchange="dbOnFilterChange()" aria-label="Filter by status">
+          <option value="">All Statuses</option>
+          <option value="in_progress">Pending &amp; Ongoing (Active)</option>
+          <option value="partially_dispatched">Partially Dispatched</option>
+          <option value="requested">Requested</option>
+          <option value="waiting_for_packing">Awaiting Packing</option>
+          <option value="waiting_for_vendor_docket">Waiting Vendor Docket</option>
+          <option value="packed_awaiting_approval">Pending Review</option>
+          <option value="packing_approved">Packing Approved</option>
+          <option value="dispatched_by_warehouse">Dispatched</option>
+          <option value="packing_rejected">Packing Rejected</option>
+          <option value="completed">Completed (Full)</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+
+        <select id="db-filter-shipment" class="db-filter-select" onchange="dbOnFilterChange()" aria-label="Filter by shipment">
+          <option value="">All Shipments</option>
+        </select>
+
+        <select id="db-filter-action" class="db-filter-select" onchange="dbOnFilterChange()" aria-label="Filter by action">
+          <option value="">All Actions</option>
+          <option value="action_required">⚡ Action Required</option>
+          <option value="process">→ Process</option>
+          <option value="review">🔍 Review Packing</option>
+          <option value="complete">✅ Complete</option>
+          <option value="waiting">⏳ Waiting on Warehouse</option>
+          <option value="done">✔ Completed</option>
+        </select>
+
+        <button type="button" class="db-btn-reset" onclick="dbResetFilters()">
+          Reset
+        </button>
       </div>
 
-
-
+      <div class="db-filter-meta">
+        <span id="db-result-summary">Loading dispatches…</span>
+        <span class="db-priority-note">
+          <span class="db-priority-dot"></span>
+          Highlighted rows require accounts action
+        </span>
+      </div>
     </div>
 
-    <div class="db-table-wrap">
+    <!-- ── TABLE VIEW ─────────────────────────────── -->
+    <div class="db-table-wrap" id="db-table-wrap">
       <table class="db-table" id="db-table">
         <thead>
           <tr>
             <th>PI</th>
+            <th>Date</th>
             <th>Customer</th>
             <th>Status</th>
             <th>Invoice No.</th>
             <th>Shipment</th>
-              <th>Docket No.</th>
+            <th>Docket No.</th>
             <th>Time in Stage</th>
             <th>Action</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="db-table-body">
           {% for dispatch in dispatches %}
-          <tr>
+          {% with ship_name=dispatch.shipment_method.name|default:"" %}
+          <tr
+            class="db-item-row {% if dispatch.status == 'requested' or dispatch.status == 'initiated' or dispatch.status == 'packed_awaiting_approval' or dispatch.status == 'dispatched_by_warehouse' or dispatch.status == 'waiting_for_vendor_docket' %}db-row--action-needed{% elif dispatch.status == 'completed' or dispatch.status == 'dispatched' or dispatch.status == 'cancelled' %}db-row--completed{% endif %}"
+            data-id="{{ dispatch.id }}"
+            data-status="{{ dispatch.status }}"
+            data-sources="{% for lbl in dispatch.source_labels %}{{ lbl|lower }}{% if not forloop.last %}|{% endif %}{% endfor %}"
+            data-shipment="{{ ship_name|lower }}"
+            data-shipment-label="{{ ship_name }}"
+            data-action="{% if dispatch.status == 'requested' or dispatch.status == 'initiated' %}process{% elif dispatch.status == 'packed_awaiting_approval' %}review{% elif dispatch.status == 'dispatched_by_warehouse' or dispatch.status == 'waiting_for_vendor_docket' %}complete{% elif dispatch.status == 'completed' or dispatch.status == 'dispatched' %}done{% else %}waiting{% endif %}"
+            data-ts="{{ dispatch.created_at|date:'U' }}"
+            data-search="#{{ dispatch.invoice.id }} {{ dispatch.invoice.customer.name }} {{ dispatch.invoice_number|default:'' }} {{ ship_name }} {% for lbl in dispatch.source_labels %}{{ lbl }} {% endfor %}{{ dispatch.warehousedispatch.docket_number|default:'' }} {{ dispatch.created_at|date:'d M Y' }} {{ dispatch.get_status_display }}"
+          >
             <td>
               {% if request.user|can:"proforma.view" %}
                 <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" class="db-mono">
@@ -480,20 +961,48 @@
                 <span class="db-mono">#{{ dispatch.invoice.id }}</span>
               {% endif %}
             </td>
-            <td><span class="db-customer">{{ dispatch.invoice.customer.name }}</span></td>
+
+            <td>
+              <div class="db-date-main">{{ dispatch.created_at|date:"d M Y" }}</div>
+              <div class="db-date-sub">{{ dispatch.created_at|date:"h:i A" }}</div>
+            </td>
+
+            <td>
+              <span class="db-customer">{{ dispatch.invoice.customer.name }}</span>
+              {% if dispatch.source_labels %}
+                <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">
+                  {% for lbl in dispatch.source_labels %}
+                    <span style="font-size:10px; font-weight:600; padding:1px 7px; border-radius:999px; {% if lbl == 'Our Warehouse' %}background:#E0F2FE;color:#0369A1;{% else %}background:#FEF3C7;color:#92400E;{% endif %}">
+                      {{ lbl }}
+                    </span>
+                  {% endfor %}
+                </div>
+              {% endif %}
+            </td>
+
             <td>
               {% if dispatch.status == "requested" %}
                 <span class="db-badge db-badge--requested">Requested</span>
               {% elif dispatch.status == "waiting_for_packing" %}
                 <span class="db-badge db-badge--packing">Awaiting Packing</span>
+              {% elif dispatch.status == "waiting_for_vendor_docket" %}
+                <span class="db-badge db-badge--review">Vendor Docket Pending</span>
               {% elif dispatch.status == "packed_awaiting_approval" %}
                 <span class="db-badge db-badge--review">Pending Review</span>
               {% elif dispatch.status == "packing_approved" %}
                 <span class="db-badge db-badge--approved">Packing Approved</span>
               {% elif dispatch.status == "dispatched_by_warehouse" %}
                 <span class="db-badge db-badge--dispatched">Dispatched</span>
-              {% elif dispatch.status == "completed" %}
-                <span class="db-badge db-badge--completed">Completed</span>
+              {% elif dispatch.status == "partially_dispatched" %}
+                <span class="db-badge db-badge--review">
+                  Partial{% if dispatch.progress.total %} ({{ dispatch.progress.completed }}/{{ dispatch.progress.total }}){% endif %}
+                </span>
+              {% elif dispatch.status == "completed" or dispatch.status == "dispatched" %}
+                <span class="db-badge db-badge--completed">
+                  Completed{% if dispatch.progress.total %} ({{ dispatch.progress.completed }}/{{ dispatch.progress.total }}){% endif %}
+                </span>
+              {% elif dispatch.status == "packing_rejected" %}
+                <span class="db-badge db-badge--rejected">Packing Rejected</span>
               {% else %}
                 <span class="db-badge db-badge--waiting">{{ dispatch.get_status_display }}</span>
               {% endif %}
@@ -512,6 +1021,7 @@
                 <span class="db-mono db-mono--muted">—</span>
               {% endif %}
             </td>
+
             <td>
               {% if dispatch.shipment_method %}
                 {{ dispatch.shipment_method.name }}
@@ -519,27 +1029,31 @@
                 <span style="color:var(--text-muted);">—</span>
               {% endif %}
             </td>
-                            <td>
-            {% if dispatch.warehousedispatch and dispatch.warehousedispatch.docket_number %}
-              {% if dispatch.shipment_method and dispatch.shipment_method.tracking_url %}
-                <a href="{{ dispatch.shipment_method.tracking_url }}{{ dispatch.warehousedispatch.docket_number }}"
-                   target="_blank"
-                   class="db-mono"
-                   style="font-weight: 600; text-decoration: underline; color: var(--accent);"
-                   title="Click to Track Shipment">
-                  ↗ {{ dispatch.warehousedispatch.docket_number }}
-                </a>
-              {% else %}
-                <span class="db-mono">{{ dispatch.warehousedispatch.docket_number }}</span>
-              {% endif %}
-            {% else %}
-              <span class="db-mono db-mono--muted">—</span>
-            {% endif %}
-          </td>
-
 
             <td>
-              <span class="db-time">{{ dispatch.time_in_stage }}</span>
+              {% if dispatch.warehousedispatch and dispatch.warehousedispatch.docket_number %}
+                {% if dispatch.primary_tracking_url %}
+                  <a href="{{ dispatch.primary_tracking_url }}"
+                     target="_blank"
+                     class="db-mono"
+                     style="font-weight: 600; text-decoration: underline; color: var(--accent);"
+                     title="Click to Track Shipment">
+                    ↗ {{ dispatch.warehousedispatch.docket_number }}
+                  </a>
+                {% else %}
+                  <span class="db-mono">{{ dispatch.warehousedispatch.docket_number }}</span>
+                {% endif %}
+              {% elif dispatch.primary_tracking_url %}
+                <a href="{{ dispatch.primary_tracking_url }}" target="_blank" class="db-mono" style="font-weight:600; text-decoration:underline; color:var(--accent);">
+                  ↗ Track
+                </a>
+              {% else %}
+                <span class="db-mono db-mono--muted">—</span>
+              {% endif %}
+            </td>
+
+            <td>
+              <span class="db-time" data-raw-duration="{{ dispatch.time_in_stage }}">{{ dispatch.time_in_stage }}</span>
             </td>
 
             <td>
@@ -555,24 +1069,180 @@
                 <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-btn db-btn--warning">
                   ✅ Complete
                 </a>
+              {% elif dispatch.status == "completed" or dispatch.status == "dispatched" %}
+                <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-btn db-btn--ghost">
+                  ✓ View
+                </a>
               {% else %}
-                <span class="db-waiting-label">Waiting…</span>
+                <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-waiting-label" style="text-decoration:none;" title="Open dispatch details">
+                  Waiting…
+                </a>
               {% endif %}
             </td>
           </tr>
-          {% empty %}
-          <tr>
-            <td colspan="7">
-              <div class="db-empty">
-                <span>📭</span>
-                <strong>No dispatches found</strong>
-                All caught up — nothing to action right now.
-              </div>
-            </td>
-          </tr>
+          {% endwith %}
           {% endfor %}
         </tbody>
       </table>
+    </div>
+
+    <!-- ── EXPANDABLE CARD VIEW ───────────────────── -->
+    <div class="db-cards-wrap" id="db-cards-wrap">
+      {% for dispatch in dispatches %}
+      {% with ship_name=dispatch.shipment_method.name|default:"" %}
+      <div
+        class="db-dcard {% if dispatch.status == 'requested' or dispatch.status == 'initiated' or dispatch.status == 'packed_awaiting_approval' or dispatch.status == 'dispatched_by_warehouse' %}db-dcard--action-needed{% elif dispatch.status == 'completed' or dispatch.status == 'dispatched' or dispatch.status == 'cancelled' %}db-dcard--completed{% endif %}"
+        data-id="{{ dispatch.id }}"
+      >
+        <div class="db-dcard__summary" onclick="dbToggleCard(this, event)">
+          <div class="db-dcard__summary-main">
+            <div class="db-dcard__top-meta">
+              {% if request.user|can:"proforma.view" %}
+                <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" class="db-mono" onclick="event.stopPropagation()">
+                  #{{ dispatch.invoice.id }}
+                </a>
+              {% else %}
+                <span class="db-mono">#{{ dispatch.invoice.id }}</span>
+              {% endif %}
+              <span class="db-dcard__date">{{ dispatch.created_at|date:"d M Y" }}</span>
+              {% if dispatch.status == "requested" %}
+                <span class="db-badge db-badge--requested">Requested</span>
+              {% elif dispatch.status == "waiting_for_packing" %}
+                <span class="db-badge db-badge--packing">Awaiting Packing</span>
+              {% elif dispatch.status == "packed_awaiting_approval" %}
+                <span class="db-badge db-badge--review">Pending Review</span>
+              {% elif dispatch.status == "packing_approved" %}
+                <span class="db-badge db-badge--approved">Packing Approved</span>
+              {% elif dispatch.status == "dispatched_by_warehouse" %}
+                <span class="db-badge db-badge--dispatched">Dispatched</span>
+              {% elif dispatch.status == "completed" or dispatch.status == "dispatched" %}
+                <span class="db-badge db-badge--completed">Completed</span>
+              {% elif dispatch.status == "packing_rejected" %}
+                <span class="db-badge db-badge--rejected">Packing Rejected</span>
+              {% else %}
+                <span class="db-badge db-badge--waiting">{{ dispatch.get_status_display }}</span>
+              {% endif %}
+            </div>
+
+            <div class="db-dcard__customer">{{ dispatch.invoice.customer.name }}</div>
+
+            <div class="db-dcard__subline">
+              {% if dispatch.invoice_number %}
+                <span>Inv: <strong>{{ dispatch.invoice_number }}</strong></span>
+              {% endif %}
+              {% if dispatch.shipment_method %}
+                <span>• {{ dispatch.shipment_method.name }}</span>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="db-dcard__summary-right">
+            {% if dispatch.status == "requested" or dispatch.status == "initiated" %}
+              <span class="db-dcard__action-pill db-dcard__action-pill--primary">Process</span>
+            {% elif dispatch.status == "packed_awaiting_approval" %}
+              <span class="db-dcard__action-pill db-dcard__action-pill--success">Review</span>
+            {% elif dispatch.status == "dispatched_by_warehouse" %}
+              <span class="db-dcard__action-pill db-dcard__action-pill--warning">Complete</span>
+            {% endif %}
+            <span class="db-dcard__chevron">▾</span>
+          </div>
+        </div>
+
+        <div class="db-dcard__body">
+          <div class="db-dcard__grid">
+            <div>
+              <div class="db-dcard__field-label">Date &amp; Time</div>
+              <div class="db-dcard__field-val">{{ dispatch.created_at|date:"d M Y, h:i A" }}</div>
+            </div>
+            <div>
+              <div class="db-dcard__field-label">Time in Stage</div>
+              <div class="db-dcard__field-val">
+                <span class="db-time" data-raw-duration="{{ dispatch.time_in_stage }}">{{ dispatch.time_in_stage }}</span>
+              </div>
+            </div>
+            <div>
+              <div class="db-dcard__field-label">Invoice No.</div>
+              <div class="db-dcard__field-val">
+                {% if dispatch.invoice_number %}
+                  {% if request.user|can:"proforma.view" %}
+                    <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" class="db-mono">
+                      {{ dispatch.invoice_number }}
+                    </a>
+                  {% else %}
+                    <span class="db-mono">{{ dispatch.invoice_number }}</span>
+                  {% endif %}
+                {% else %}
+                  <span class="db-mono db-mono--muted">—</span>
+                {% endif %}
+              </div>
+            </div>
+            <div>
+              <div class="db-dcard__field-label">Shipment</div>
+              <div class="db-dcard__field-val">
+                {% if dispatch.shipment_method %}
+                  {{ dispatch.shipment_method.name }}
+                {% else %}
+                  <span style="color:var(--text-muted);">—</span>
+                {% endif %}
+              </div>
+            </div>
+            <div style="grid-column: 1 / -1;">
+              <div class="db-dcard__field-label">Docket No.</div>
+              <div class="db-dcard__field-val">
+                {% if dispatch.warehousedispatch and dispatch.warehousedispatch.docket_number %}
+                  {% if dispatch.shipment_method and dispatch.shipment_method.tracking_url %}
+                    <a href="{{ dispatch.shipment_method.tracking_url }}{{ dispatch.warehousedispatch.docket_number }}"
+                       target="_blank"
+                       class="db-mono"
+                       style="font-weight: 600; text-decoration: underline;">
+                      ↗ {{ dispatch.warehousedispatch.docket_number }}
+                    </a>
+                  {% else %}
+                    <span class="db-mono">{{ dispatch.warehousedispatch.docket_number }}</span>
+                  {% endif %}
+                {% else %}
+                  <span class="db-mono db-mono--muted">—</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div class="db-dcard__footer">
+            {% if dispatch.status == "requested" or dispatch.status == "initiated" %}
+              <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-btn db-btn--primary">
+                → Process Dispatch
+              </a>
+            {% elif dispatch.status == "packed_awaiting_approval" %}
+              <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-btn db-btn--success">
+                🔍 Review Packing
+              </a>
+            {% elif dispatch.status == "dispatched_by_warehouse" %}
+              <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-btn db-btn--warning">
+                ✅ Complete Dispatch
+              </a>
+            {% else %}
+              <a href="{% url 'dispatch_detail' dispatch.id %}" class="db-btn db-btn--ghost">
+                → View Details
+              </a>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endwith %}
+      {% endfor %}
+    </div>
+
+    <!-- ── EMPTY STATE (FILTERED OR EMPTY DB) ─────── -->
+    <div class="db-empty" id="db-empty-state" style="display:none;">
+      <span>📭</span>
+      <strong>No matching dispatches found</strong>
+      <span>Try adjusting your search or filter selections.</span>
+    </div>
+
+    <!-- ── PAGINATION BAR ─────────────────────────── -->
+    <div class="db-pagination" id="db-pagination">
+      <div class="db-pagination__info" id="db-pagination-info"></div>
+      <div class="db-pagination__controls" id="db-pagination-controls"></div>
     </div>
   </div>
 
@@ -593,14 +1263,352 @@
 </div>
 
 <script>
-  function dbFilterTable(query) {
-    const q = query.toLowerCase();
-    const rows = document.querySelectorAll('#db-table tbody tr');
-    rows.forEach(row => {
-      const text = row.textContent.toLowerCase();
-      row.style.display = text.includes(q) ? '' : 'none';
-    });
-  }
+  (function () {
+    const PAGE_SIZE = 60;
+    let currentPage = 1;
+    let currentView = window.innerWidth < 768 ? 'cards' : 'table';
+    let allExpanded = false;
+    let dispatchRecords = [];
+
+    function formatDuration(raw) {
+      if (!raw) return '—';
+      const trimmed = raw.trim();
+      const match = trimmed.match(/^(?:(\d+)\s+days?,\s*)?(\d+):(\d+):(\d+)/i);
+      if (!match) return trimmed.split('.')[0];
+      const days = parseInt(match[1] || '0', 10);
+      const hrs = parseInt(match[2] || '0', 10);
+      const mins = parseInt(match[3] || '0', 10);
+      if (days > 0) return `${days}d ${hrs}h`;
+      if (hrs > 0) return `${hrs}h ${mins}m`;
+      return `${mins}m`;
+    }
+
+    function getStatusPriority(status) {
+      // Lower number = shown higher up. Pending/ongoing come first; completed & cancelled go below.
+      if (status === 'completed' || status === 'dispatched') return 2;
+      if (status === 'cancelled') return 3;
+      return 1;
+    }
+
+    function initDashboard() {
+      const tbody = document.getElementById('db-table-body');
+      const cardsWrap = document.getElementById('db-cards-wrap');
+      if (!tbody || !cardsWrap) return;
+
+      // Clean up raw Python timedelta microseconds on display
+      document.querySelectorAll('.db-time[data-raw-duration]').forEach(el => {
+        const raw = el.getAttribute('data-raw-duration');
+        el.title = raw;
+        el.textContent = formatDuration(raw);
+      });
+
+      const cardById = {};
+      cardsWrap.querySelectorAll('.db-dcard[data-id]').forEach(card => {
+        cardById[card.getAttribute('data-id')] = card;
+      });
+
+      const rows = Array.from(tbody.querySelectorAll('tr.db-item-row[data-id]'));
+      const shipmentMap = new Map();
+      let hasUnassignedShipment = false;
+      let actionCount = 0;
+      let activeCount = 0;
+      let completedCount = 0;
+
+      dispatchRecords = rows.map(tr => {
+        const id = tr.getAttribute('data-id');
+        const status = tr.getAttribute('data-status') || '';
+        const sourcesRaw = tr.getAttribute('data-sources') || '';
+        const sources = sourcesRaw ? sourcesRaw.split('|').filter(Boolean) : [];
+        const shipment = tr.getAttribute('data-shipment') || '';
+        const shipmentLabel = tr.getAttribute('data-shipment-label') || '';
+        const action = tr.getAttribute('data-action') || '';
+        const ts = parseInt(tr.getAttribute('data-ts') || '0', 10);
+        const search = (tr.getAttribute('data-search') || tr.textContent || '').toLowerCase();
+
+        if (shipment) {
+          shipmentMap.set(shipment, shipmentLabel);
+        } else {
+          hasUnassignedShipment = true;
+        }
+
+        if (action === 'process' || action === 'review' || action === 'complete') {
+          actionCount++;
+        }
+        if (status === 'completed' || status === 'dispatched') {
+          completedCount++;
+        } else if (status !== 'cancelled') {
+          activeCount++;
+        }
+
+        return {
+          id,
+          tr,
+          card: cardById[id] || null,
+          status,
+          sources,
+          shipment,
+          action,
+          ts,
+          priority: getStatusPriority(status),
+          search,
+        };
+      });
+
+      // Sort: pending & ongoing procedures first (newest first), completed & cancelled below (newest first)
+      dispatchRecords.sort((a, b) => {
+        if (a.priority !== b.priority) return a.priority - b.priority;
+        return b.ts - a.ts;
+      });
+
+      dispatchRecords.forEach(rec => {
+        tbody.appendChild(rec.tr);
+        if (rec.card) cardsWrap.appendChild(rec.card);
+      });
+
+      // Populate Stats
+      const statTotal = document.getElementById('stat-total');
+      const statAction = document.getElementById('stat-action');
+      const statActive = document.getElementById('stat-active');
+      const statCompleted = document.getElementById('stat-completed');
+      if (statTotal) statTotal.textContent = dispatchRecords.length;
+      if (statAction) statAction.textContent = actionCount;
+      if (statActive) statActive.textContent = activeCount;
+      if (statCompleted) statCompleted.textContent = completedCount;
+
+      // Populate Shipment Filter
+      const shipSelect = document.getElementById('db-filter-shipment');
+      if (shipSelect) {
+        Array.from(shipmentMap.entries())
+          .sort((a, b) => a[1].localeCompare(b[1]))
+          .forEach(([val, label]) => {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = label;
+            shipSelect.appendChild(opt);
+          });
+        if (hasUnassignedShipment) {
+          const opt = document.createElement('option');
+          opt.value = '__none__';
+          opt.textContent = 'Unassigned';
+          shipSelect.appendChild(opt);
+        }
+      }
+
+      dbSetView(currentView);
+      render();
+    }
+
+    function getFilteredRecords() {
+      const q = (document.getElementById('db-search-input')?.value || '').trim().toLowerCase();
+      const sourceFilter = document.getElementById('db-filter-source')?.value || '';
+      const statusFilter = document.getElementById('db-filter-status')?.value || '';
+      const shipFilter = document.getElementById('db-filter-shipment')?.value || '';
+      const actionFilter = document.getElementById('db-filter-action')?.value || '';
+
+      return dispatchRecords.filter(rec => {
+        if (q && !rec.search.includes(q)) return false;
+        if (sourceFilter && !rec.sources.includes(sourceFilter)) return false;
+        if (statusFilter) {
+          if (statusFilter === 'in_progress') {
+            if (rec.status === 'completed' || rec.status === 'dispatched' || rec.status === 'cancelled') return false;
+          } else if (statusFilter === 'completed') {
+            if (rec.status !== 'completed' && rec.status !== 'dispatched') return false;
+          } else if (rec.status !== statusFilter) {
+            return false;
+          }
+        }
+        if (shipFilter) {
+          if (shipFilter === '__none__' && rec.shipment !== '') return false;
+          if (shipFilter !== '__none__' && rec.shipment !== shipFilter) return false;
+        }
+        if (actionFilter) {
+          if (actionFilter === 'action_required') {
+            if (rec.action !== 'process' && rec.action !== 'review' && rec.action !== 'complete') return false;
+          } else if (rec.action !== actionFilter) {
+            return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    function render() {
+      const searchInput = document.getElementById('db-search-input');
+      const clearBtn = document.getElementById('db-search-clear');
+      if (clearBtn && searchInput) {
+        clearBtn.classList.toggle('is-visible', searchInput.value.length > 0);
+      }
+
+      const filtered = getFilteredRecords();
+      const totalMatched = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(totalMatched / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const startIdx = (currentPage - 1) * PAGE_SIZE;
+      const endIdx = startIdx + PAGE_SIZE;
+      const visibleIds = new Set(filtered.slice(startIdx, endIdx).map(r => r.id));
+
+      dispatchRecords.forEach(rec => {
+        const show = visibleIds.has(rec.id);
+        rec.tr.style.display = show ? '' : 'none';
+        if (rec.card) rec.card.style.display = show ? '' : 'none';
+      });
+
+      const emptyState = document.getElementById('db-empty-state');
+      if (emptyState) {
+        emptyState.style.display = totalMatched === 0 ? 'flex' : 'none';
+      }
+
+      const summary = document.getElementById('db-result-summary');
+      if (summary) {
+        if (totalMatched === 0) {
+          summary.innerHTML = 'Showing <strong>0</strong> of <strong>' + dispatchRecords.length + '</strong> dispatches';
+        } else {
+          const fromNum = startIdx + 1;
+          const toNum = Math.min(endIdx, totalMatched);
+          summary.innerHTML =
+            'Showing <strong>' + fromNum + '–' + toNum + '</strong> of <strong>' + totalMatched + '</strong>' +
+            (totalMatched !== dispatchRecords.length ? ' (filtered from ' + dispatchRecords.length + ' total)' : ' dispatches');
+        }
+      }
+
+      renderPagination(totalMatched, totalPages);
+    }
+
+    function renderPagination(totalMatched, totalPages) {
+      const bar = document.getElementById('db-pagination');
+      const info = document.getElementById('db-pagination-info');
+      const controls = document.getElementById('db-pagination-controls');
+      if (!bar || !info || !controls) return;
+
+      if (totalMatched === 0) {
+        bar.style.display = 'none';
+        return;
+      }
+      bar.style.display = 'flex';
+      info.textContent = 'Page ' + currentPage + ' of ' + totalPages + ' (' + PAGE_SIZE + ' per page)';
+      controls.innerHTML = '';
+
+      if (totalPages <= 1) return;
+
+      const makeBtn = (label, page, disabled, active) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'db-pg-btn' + (active ? ' is-active' : '');
+        btn.textContent = label;
+        btn.disabled = disabled;
+        if (!disabled && !active) {
+          btn.onclick = function () {
+            currentPage = page;
+            render();
+            document.querySelector('.db-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          };
+        }
+        return btn;
+      };
+
+      controls.appendChild(makeBtn('← Prev', currentPage - 1, currentPage === 1, false));
+
+      const pagesToShow = [];
+      for (let p = 1; p <= totalPages; p++) {
+        if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
+          pagesToShow.push(p);
+        } else if (pagesToShow[pagesToShow.length - 1] !== '...') {
+          pagesToShow.push('...');
+        }
+      }
+
+      pagesToShow.forEach(item => {
+        if (item === '...') {
+          const span = document.createElement('span');
+          span.className = 'db-pg-ellipsis';
+          span.textContent = '…';
+          controls.appendChild(span);
+        } else {
+          controls.appendChild(makeBtn(String(item), item, false, item === currentPage));
+        }
+      });
+
+      controls.appendChild(makeBtn('Next →', currentPage + 1, currentPage === totalPages, false));
+    }
+
+    window.dbOnFilterChange = function () {
+      currentPage = 1;
+      render();
+    };
+
+    window.dbClearSearch = function () {
+      const el = document.getElementById('db-search-input');
+      if (el) el.value = '';
+      dbOnFilterChange();
+    };
+
+    window.dbResetFilters = function () {
+      const s = document.getElementById('db-search-input');
+      const src = document.getElementById('db-filter-source');
+      const st = document.getElementById('db-filter-status');
+      const sh = document.getElementById('db-filter-shipment');
+      const ac = document.getElementById('db-filter-action');
+      if (s) s.value = '';
+      if (src) src.value = '';
+      if (st) st.value = '';
+      if (sh) sh.value = '';
+      if (ac) ac.value = '';
+      currentPage = 1;
+      render();
+    };
+
+    window.dbQuickActionFilter = function (mode) {
+      dbResetFilters();
+      const st = document.getElementById('db-filter-status');
+      const ac = document.getElementById('db-filter-action');
+      if (mode === 'action_required' && ac) {
+        ac.value = 'action_required';
+      } else if (mode === 'completed' && st) {
+        st.value = 'completed';
+      } else if (mode === 'active' && st) {
+        st.value = 'in_progress';
+      }
+      currentPage = 1;
+      render();
+    };
+
+    window.dbSetView = function (view) {
+      currentView = view;
+      const tableWrap = document.getElementById('db-table-wrap');
+      const cardsWrap = document.getElementById('db-cards-wrap');
+      const btnTable = document.getElementById('btn-view-table');
+      const btnCards = document.getElementById('btn-view-cards');
+      const expandAllBtn = document.getElementById('db-expand-all-btn');
+
+      if (tableWrap) tableWrap.classList.toggle('is-hidden', view !== 'table');
+      if (cardsWrap) cardsWrap.classList.toggle('is-visible', view === 'cards');
+      if (btnTable) btnTable.classList.toggle('is-active', view === 'table');
+      if (btnCards) btnCards.classList.toggle('is-active', view === 'cards');
+      if (expandAllBtn) expandAllBtn.classList.toggle('is-visible', view === 'cards');
+    };
+
+    window.dbToggleCard = function (summaryEl, event) {
+      if (event && event.target.closest('a')) return;
+      const card = summaryEl.closest('.db-dcard');
+      if (card) card.classList.toggle('is-open');
+    };
+
+    window.dbToggleExpandAll = function () {
+      allExpanded = !allExpanded;
+      const btn = document.getElementById('db-expand-all-btn');
+      document.querySelectorAll('#db-cards-wrap .db-dcard').forEach(card => {
+        if (card.style.display !== 'none') {
+          card.classList.toggle('is-open', allExpanded);
+        }
+      });
+      if (btn) {
+        btn.textContent = allExpanded ? '▴ Collapse All' : '▾ Expand All';
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', initDashboard);
+  })();
 </script>
 
 {% endblock %}

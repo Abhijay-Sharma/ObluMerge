@@ -138,6 +138,16 @@ urlpatterns = [
         views.CompleteDispatchView.as_view(),
         name="complete_dispatch"
     ),
+    path(
+        "dispatch/shipment/<int:pk>/vendor-docket/",
+        views.VendorDocketSubmitView.as_view(),
+        name="vendor_docket_submit"
+    ),
+    path(
+        "dispatch/shipment/<int:pk>/complete/",
+        views.CompleteShipmentView.as_view(),
+        name="complete_shipment"
+    ),
     path("product-tier-manager/", views.AccountantProductTierManagerView.as_view(), name="accountant_product_tier_manager"),
     path("product_tier_manager/", views.AccountantProductTierManagerView.as_view()),
     path("api/product-tier-detail/<int:product_id>/", views.ProductTierDetailApiView.as_view(), name="api_product_tier_detail"),

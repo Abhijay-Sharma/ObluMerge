@@ -3,7 +3,7 @@
 {% block content %}
 
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
   :root {
     --navy:      #0F1C2E;
@@ -25,28 +25,72 @@
     --border:    #D4DFE9;
     --text-primary:   #0F1C2E;
     --text-secondary: #4A6080;
-    --text-muted:     #8BA4BE;
-    --radius-sm: 6px;
+    --text-muted:     #7C93AC;
+    --radius-sm: 7px;
     --radius:    10px;
     --radius-lg: 16px;
-    --shadow-sm: 0 1px 3px rgba(15,28,46,0.08);
-    --shadow:    0 4px 16px rgba(15,28,46,0.10);
+    --shadow-sm: 0 1px 3px rgba(15,28,46,0.07);
+    --shadow:    0 4px 16px rgba(15,28,46,0.09);
   }
 
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  .wh-page, .wh-page * { box-sizing: border-box; }
 
   .wh-page {
-    font-family: 'Inter', -apple-system, sans-serif;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     background: #F4F7FB;
     color: var(--text-primary);
     min-height: 100vh;
-    padding: 32px 0 64px;
+    padding: 24px 0 64px;
+    overflow-x: hidden;
+  }
+
+  /* Reset global styles inherited from proforma_invoice/base.html */
+  .wh-page h1.wh-page-title {
+    background: none;
+    -webkit-background-clip: initial;
+    -webkit-text-fill-color: var(--navy);
+    text-align: left;
+    margin: 0;
+  }
+  .wh-page input[type="text"],
+  .wh-page input[type="date"],
+  .wh-page select,
+  .wh-page button {
+    margin: 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    box-shadow: none;
+    transform: none;
+  }
+  .wh-page button:hover {
+    transform: none;
   }
 
   .wh-container {
-    max-width: 1100px;
+    max-width: 1280px;
     margin: 0 auto;
-    padding: 0 24px;
+    padding: 0 20px;
+  }
+
+  /* ── BACK BUTTON ─────────────────────────────── */
+  .wh-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    background: var(--white);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.15s;
+    margin-bottom: 14px;
+  }
+  .wh-back-btn:hover {
+    background: var(--cloud);
+    color: var(--navy);
+    border-color: var(--steel);
   }
 
   /* ── PAGE HEADER ─────────────────────────────── */
@@ -54,7 +98,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    margin-bottom: 28px;
+    margin-bottom: 22px;
     gap: 16px;
     flex-wrap: wrap;
   }
@@ -64,19 +108,20 @@
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--text-muted);
-    margin-bottom: 6px;
+    margin-bottom: 5px;
   }
   .wh-page-title {
     font-size: 26px;
     font-weight: 700;
     color: var(--navy);
     letter-spacing: -0.3px;
+    line-height: 1.2;
   }
 
   /* ── STAT PILLS ──────────────────────────────── */
   .wh-stats {
     display: flex;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .wh-stat {
@@ -88,7 +133,17 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     box-shadow: var(--shadow-sm);
-    min-width: 80px;
+    min-width: 88px;
+    cursor: pointer;
+    transition: border-color 0.15s, transform 0.12s, background 0.15s;
+  }
+  .wh-stat:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+  }
+  .wh-stat.is-active {
+    border-color: var(--accent);
+    background: var(--accent-lt);
   }
   .wh-stat__num {
     font-size: 20px;
@@ -102,14 +157,14 @@
   .wh-stat__label {
     font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--text-muted);
     margin-top: 4px;
     white-space: nowrap;
   }
 
-  /* ── CARD ────────────────────────────────────── */
+  /* ── MAIN CARD ───────────────────────────────── */
   .wh-card {
     background: var(--white);
     border: 1px solid var(--border);
@@ -119,11 +174,16 @@
   }
   .wh-card__header {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 16px 24px;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px 22px;
     border-bottom: 1px solid var(--border);
     background: #FAFCFE;
+  }
+  .wh-card__top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
   }
@@ -133,78 +193,282 @@
     gap: 10px;
   }
   .wh-card__icon {
-    width: 32px; height: 32px;
+    width: 34px; height: 34px;
     border-radius: var(--radius-sm);
     background: var(--info-lt);
     color: var(--info);
     display: flex; align-items: center; justify-content: center;
-    font-size: 15px;
+    font-size: 16px;
     flex-shrink: 0;
   }
   .wh-card__title {
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 14px;
+    font-weight: 700;
     color: var(--text-primary);
   }
   .wh-card__subtitle {
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--text-muted);
     margin-top: 1px;
   }
 
-  /* ── PRIORITY INDICATOR ──────────────────────── */
-  .wh-row--action {
-    background: #FAFEFF !important;
-    border-left: 3px solid var(--info);
-  }
-  .wh-row--action:hover { background: #F0F8FF !important; }
-
-  /* ── SEARCH BAR ──────────────────────────────── */
-  .wh-filter-bar {
+  /* ── VIEW TOGGLE & CARD CONTROLS ─────────────── */
+  .wh-header-controls {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
   }
+  .wh-view-toggle {
+    display: inline-flex;
+    background: var(--cloud);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 3px;
+    gap: 2px;
+  }
+  .wh-page button.wh-view-btn {
+    padding: 5px 12px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s;
+  }
+  .wh-page button.wh-view-btn:hover {
+    color: var(--navy);
+    background: rgba(255,255,255,0.6);
+  }
+  .wh-page button.wh-view-btn.is-active {
+    background: var(--white);
+    color: var(--navy);
+    box-shadow: 0 1px 2px rgba(15,28,46,0.10);
+  }
+  .wh-page button.wh-expand-all-btn {
+    padding: 6px 11px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    gap: 4px;
+  }
+  .wh-page button.wh-expand-all-btn:hover {
+    background: var(--cloud);
+    color: var(--navy);
+  }
+  .wh-page button.wh-expand-all-btn.is-visible {
+    display: inline-flex;
+  }
+
+  /* ── FILTER BAR ──────────────────────────────── */
+  .wh-filter-bar {
+    display: grid;
+    grid-template-columns: minmax(210px, 1.5fr) repeat(3, minmax(135px, 1fr)) auto;
+    gap: 10px;
+    align-items: center;
+  }
+  .wh-date-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 2px;
+  }
+  .wh-date-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .wh-date-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .wh-date-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .wh-page input.wh-date-input {
+    width: auto;
+    padding: 6px 10px;
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: var(--white);
+    outline: none;
+    cursor: pointer;
+  }
+  .wh-page input.wh-date-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(30,111,217,0.1);
+  }
+  .wh-presets {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .wh-page button.wh-preset-btn {
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--white);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .wh-page button.wh-preset-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-lt);
+  }
+  .wh-page button.wh-preset-btn.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
   .wh-search {
     position: relative;
+    width: 100%;
   }
   .wh-search__icon {
     position: absolute;
-    left: 10px; top: 50%;
+    left: 11px; top: 50%;
     transform: translateY(-50%);
     color: var(--text-muted);
     font-size: 13px;
     pointer-events: none;
   }
-  .wh-search input {
-    padding: 7px 12px 7px 30px;
+  .wh-page .wh-search input {
+    width: 100%;
+    padding: 8px 30px 8px 32px;
     border: 1.5px solid var(--border);
     border-radius: var(--radius-sm);
     font-size: 12.5px;
-    font-family: 'Inter', sans-serif;
     color: var(--text-primary);
     background: var(--white);
     outline: none;
-    width: 200px;
     transition: border-color 0.15s, box-shadow 0.15s;
   }
-  .wh-search input:focus {
+  .wh-page .wh-search input:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px rgba(30,111,217,0.1);
   }
+  .wh-page button.wh-search__clear {
+    position: absolute;
+    right: 7px; top: 50%;
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    padding: 2px 5px;
+    cursor: pointer;
+    display: none;
+    border-radius: 4px;
+  }
+  .wh-page button.wh-search__clear.is-visible { display: inline-flex; }
+  .wh-page button.wh-search__clear:hover { color: var(--navy); background: var(--cloud); }
 
-  /* ── TABLE ───────────────────────────────────── */
-  .wh-table-wrap { overflow-x: auto; }
+  .wh-page select.wh-filter-select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: var(--white);
+    outline: none;
+    cursor: pointer;
+  }
+  .wh-page select.wh-filter-select:focus {
+    border-color: var(--accent);
+  }
+
+  .wh-page button.wh-btn-reset {
+    padding: 8px 14px;
+    background: var(--cloud);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.15s;
+  }
+  .wh-page button.wh-btn-reset:hover {
+    background: var(--danger-lt);
+    color: var(--danger);
+    border-color: #f5b7b1;
+  }
+
+  .wh-filter-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .wh-filter-meta strong { color: var(--navy); }
+  .wh-priority-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .wh-priority-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--info);
+    display: inline-block;
+  }
+
+  /* ── TABLE VIEW ──────────────────────────────── */
+  .wh-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    display: block;
+  }
+  .wh-table-wrap.is-hidden { display: none; }
 
   .wh-table {
     width: 100%;
+    min-width: 820px;
     border-collapse: collapse;
     font-size: 13px;
+    margin-top: 0;
   }
   .wh-table thead th {
     text-align: left;
-    padding: 11px 16px;
+    padding: 11px 14px;
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.08em;
@@ -214,8 +478,8 @@
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
   }
-  .wh-table thead th:first-child { padding-left: 24px; }
-  .wh-table thead th:last-child  { padding-right: 24px; text-align: right; }
+  .wh-table thead th:first-child { padding-left: 22px; }
+  .wh-table thead th:last-child  { padding-right: 22px; text-align: right; }
 
   .wh-table tbody tr {
     border-bottom: 1px solid var(--border);
@@ -224,13 +488,34 @@
   .wh-table tbody tr:last-child { border-bottom: none; }
   .wh-table tbody tr:hover { background: #F5F8FD; }
 
+  .wh-table tbody tr.wh-row--action {
+    background: #FAFEFF;
+    box-shadow: inset 3px 0 0 var(--info);
+  }
+  .wh-table tbody tr.wh-row--action:hover {
+    background: #F0F8FF;
+  }
+
   .wh-table tbody td {
-    padding: 14px 16px;
+    padding: 13px 14px;
     vertical-align: middle;
     color: var(--text-secondary);
   }
-  .wh-table tbody td:first-child { padding-left: 24px; }
-  .wh-table tbody td:last-child  { padding-right: 24px; text-align: right; }
+  .wh-table tbody td:first-child { padding-left: 22px; }
+  .wh-table tbody td:last-child  { padding-right: 22px; text-align: right; }
+
+  .wh-date-main {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+  .wh-date-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 1px;
+    white-space: nowrap;
+  }
 
   .wh-mono {
     font-family: 'JetBrains Mono', monospace;
@@ -239,11 +524,48 @@
     font-weight: 500;
     text-decoration: none;
   }
-  .wh-mono:hover { text-decoration: underline; }
+  a.wh-mono:hover { text-decoration: underline; }
+  .wh-mono--muted { color: var(--text-muted); }
+
+  .wh-inv-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    word-break: break-word;
+  }
+  .wh-inv-link:hover {
+    color: #1553A6;
+  }
+  .wh-inv-link--pdf {
+    color: #0369A1;
+  }
+  .wh-inv-more {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    background: var(--info-lt);
+    color: var(--info);
+    text-decoration: none;
+    vertical-align: middle;
+  }
+  .wh-inv-more:hover {
+    background: #BAE6FD;
+  }
+
   .wh-customer {
     font-weight: 600;
     color: var(--text-primary);
     font-size: 13px;
+    line-height: 1.35;
   }
 
   /* Status badge */
@@ -255,7 +577,7 @@
     border-radius: 100px;
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.03em;
+    letter-spacing: 0.02em;
     white-space: nowrap;
   }
   .wh-badge::before {
@@ -274,21 +596,25 @@
   .wh-badge--approved::before  { background: var(--accent); }
   .wh-badge--dispatched   { background: var(--success-lt); color: var(--success); }
   .wh-badge--dispatched::before { background: var(--success); }
-  .wh-badge--completed    { background: var(--success-lt); color: var(--success); }
-  .wh-badge--completed::before { background: var(--success); }
-  .wh-badge--default      { background: var(--cloud);      color: var(--steel); }
+  .wh-badge--completed    { background: #E9EFF6;           color: #475569; }
+  .wh-badge--completed::before { background: #64748B; }
+  .wh-badge--rejected     { background: var(--danger-lt);  color: var(--danger); }
+  .wh-badge--rejected::before  { background: var(--danger); }
+  .wh-badge--default      { background: var(--cloud);      color: var(--slate); }
   .wh-badge--default::before   { background: var(--steel); }
 
   .wh-time {
     font-family: 'JetBrains Mono', monospace;
     font-size: 12px;
     color: var(--text-muted);
+    white-space: nowrap;
   }
 
-  /* Open button */
+  /* Action buttons */
   .wh-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 5px;
     padding: 7px 14px;
     border-radius: var(--radius-sm);
@@ -297,50 +623,310 @@
     font-family: 'Inter', sans-serif;
     border: 1.5px solid transparent;
     cursor: pointer;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     transition: all 0.15s;
     text-decoration: none;
     white-space: nowrap;
   }
   .wh-btn--primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-  .wh-btn--primary:hover { background: #1560c0; }
+  .wh-btn--primary:hover { background: #1560c0; color: #fff; }
   .wh-btn--packing { background: var(--info);   color: #fff; border-color: var(--info); }
-  .wh-btn--packing:hover { background: #025e8f; }
+  .wh-btn--packing:hover { background: #025e8f; color: #fff; }
+  .wh-btn--ghost {
+    background: var(--white);
+    color: var(--text-secondary);
+    border-color: var(--border);
+  }
+  .wh-btn--ghost:hover {
+    background: var(--cloud);
+    color: var(--navy);
+  }
 
-  /* Empty state */
+  /* ── EXPANDABLE CARD VIEW ────────────────────── */
+  .wh-cards-wrap {
+    display: none;
+    padding: 14px 16px;
+    gap: 10px;
+    flex-direction: column;
+    background: #F8FAFC;
+  }
+  .wh-cards-wrap.is-visible {
+    display: flex;
+  }
+
+  .wh-dcard {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .wh-dcard.wh-dcard--action {
+    border-left: 4px solid var(--info);
+  }
+  .wh-dcard.is-open {
+    border-color: var(--accent);
+    box-shadow: var(--shadow);
+  }
+
+  .wh-dcard__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 14px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .wh-dcard__summary:hover {
+    background: #F8FBFF;
+  }
+  .wh-dcard__summary-main {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1;
+  }
+  .wh-dcard__top-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .wh-dcard__date {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .wh-dcard__customer {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--navy);
+    line-height: 1.3;
+    word-break: break-word;
+  }
+  .wh-dcard__subline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .wh-dcard__summary-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .wh-dcard__action-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .wh-dcard__action-pill--pack { background: var(--info-lt); color: var(--info); }
+  .wh-dcard__action-pill--dispatch { background: var(--accent-lt); color: var(--accent); }
+
+  .wh-dcard__chevron {
+    width: 26px; height: 26px;
+    border-radius: 6px;
+    background: var(--cloud);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    transition: transform 0.2s ease, background 0.15s;
+    flex-shrink: 0;
+  }
+  .wh-dcard.is-open .wh-dcard__chevron {
+    transform: rotate(180deg);
+    background: var(--accent-lt);
+    color: var(--accent);
+  }
+
+  .wh-dcard__body {
+    display: none;
+    border-top: 1px solid var(--border);
+    padding: 14px;
+    background: #FAFCFE;
+  }
+  .wh-dcard.is-open .wh-dcard__body {
+    display: block;
+  }
+  .wh-dcard__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+    margin-bottom: 14px;
+  }
+  .wh-dcard__field-label {
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+  .wh-dcard__field-val {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    word-break: break-word;
+  }
+  .wh-dcard__pdfs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .wh-dcard__footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--border);
+    flex-wrap: wrap;
+  }
+  .wh-dcard__footer .wh-btn {
+    flex: 1;
+    min-width: 140px;
+    padding: 9px 14px;
+  }
+
+  /* ── EMPTY STATE ─────────────────────────────── */
   .wh-empty {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 56px 24px;
-    gap: 10px;
+    padding: 52px 24px;
+    gap: 8px;
     color: var(--text-muted);
     font-size: 13px;
+    text-align: center;
   }
   .wh-empty span { font-size: 32px; }
   .wh-empty strong { color: var(--text-secondary); font-size: 14px; }
 
-  /* ── LEGEND ──────────────────────────────────── */
-  .wh-legend {
+  /* ── PAGINATION ──────────────────────────────── */
+  .wh-pagination {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: var(--text-muted);
-    padding: 10px 24px;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 22px;
     border-top: 1px solid var(--border);
     background: #FAFCFE;
+    flex-wrap: wrap;
   }
-  .wh-legend__dot {
-    width: 10px; height: 10px;
-    background: var(--info);
-    border-radius: 2px;
-    flex-shrink: 0;
+  .wh-pagination__left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .wh-pagination__info {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .wh-page select.wh-per-page {
+    width: auto;
+    padding: 5px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: var(--white);
+    cursor: pointer;
+  }
+  .wh-pagination__controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .wh-page button.wh-pg-btn,
+  .wh-page a.wh-pg-btn {
+    min-width: 32px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--white);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+    text-decoration: none;
+  }
+  .wh-page button.wh-pg-btn:hover:not(:disabled),
+  .wh-page a.wh-pg-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-lt);
+  }
+  .wh-page button.wh-pg-btn.is-active,
+  .wh-page a.wh-pg-btn.is-active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .wh-page button.wh-pg-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .wh-pg-ellipsis {
+    padding: 0 4px;
+    font-size: 12px;
+    color: var(--text-muted);
   }
 
-  @media (max-width: 700px) {
-    .wh-search input { width: 160px; }
+  /* ── RESPONSIVE ──────────────────────────────── */
+  @media (max-width: 960px) {
+    .wh-filter-bar {
+      grid-template-columns: 1fr 1fr;
+    }
+    .wh-search {
+      grid-column: 1 / -1;
+    }
+    .wh-page button.wh-btn-reset {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .wh-page { padding: 16px 0 48px; }
+    .wh-container { padding: 0 12px; }
+    .wh-page-title { font-size: 21px; }
+    .wh-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      width: 100%;
+      gap: 8px;
+    }
+    .wh-stat { min-width: 0; padding: 9px 6px; }
+    .wh-stat__num { font-size: 18px; }
+    .wh-card__header { padding: 14px; }
+    .wh-filter-bar { grid-template-columns: 1fr; gap: 8px; }
+    .wh-date-row { flex-direction: column; align-items: stretch; }
+    .wh-date-group { width: 100%; }
+    .wh-date-field { flex: 1; min-width: 0; }
+    .wh-page input.wh-date-input { width: 100%; min-width: 0; }
+    .wh-cards-wrap { padding: 10px; }
+    .wh-dcard__grid { grid-template-columns: 1fr 1fr; }
+    .wh-pagination { padding: 12px 14px; justify-content: center; }
+    .wh-pagination__left { width: 100%; justify-content: center; }
+    .wh-pagination__info { text-align: center; }
   }
 </style>
 
@@ -350,6 +936,12 @@
   <!-- ── RBAC GUARD: WAREHOUSE, ACCOUNTS & ADMIN ───────────────────── -->
   {% if is_warehouse or is_accountant or "warehouse" in user_roles or "accounts_operations" in user_roles or "admin" in user_roles or request.user.is_superuser %}
 
+  <div>
+    <a href="{% url 'home' %}" class="wh-back-btn">
+      ← Back to Menu
+    </a>
+  </div>
+
   <!-- ── PAGE HEADER ──────────────────────────────── -->
   <div class="wh-page-header">
     <div>
@@ -357,54 +949,127 @@
       <h1 class="wh-page-title">Warehouse Dashboard</h1>
     </div>
     <div class="wh-stats">
-      <div class="wh-stat">
-        <span class="wh-stat__num">{{ dispatches|length }}</span>
+      <div class="wh-stat is-active" id="stat-card-total" onclick="whQuickFilter('all')" title="Show all dispatches">
+        <span class="wh-stat__num" id="stat-total">{% if is_paginated %}{{ paginator.count }}{% else %}{{ dispatches|length }}{% endif %}</span>
         <span class="wh-stat__label">Total</span>
       </div>
-      <div class="wh-stat">
-        <span class="wh-stat__num wh-stat__num--cyan">
-          {% with to_pack=0 %}
-            {% for d in dispatches %}{% if d.status == 'waiting_for_packing' %}{% with to_pack=to_pack|add:1 %}{% endwith %}{% endif %}{% endfor %}
-            {{ to_pack|default:"0" }}
-          {% endwith %}
-        </span>
+      <div class="wh-stat" id="stat-card-pack" onclick="whQuickFilter('waiting_for_packing')" title="Filter dispatches awaiting packing">
+        <span class="wh-stat__num wh-stat__num--cyan" id="stat-to-pack">{{ to_pack_count|default:"0" }}</span>
         <span class="wh-stat__label">To Pack</span>
       </div>
-      <div class="wh-stat">
-        <span class="wh-stat__num wh-stat__num--green">
-          {% with to_disp=0 %}
-            {% for d in dispatches %}{% if d.status == 'packing_approved' %}{% with to_disp=to_disp|add:1 %}{% endwith %}{% endif %}{% endfor %}
-            {{ to_disp|default:"0" }}
-          {% endwith %}
-        </span>
+      <div class="wh-stat" id="stat-card-dispatch" onclick="whQuickFilter('packing_approved')" title="Filter dispatches ready to dispatch">
+        <span class="wh-stat__num wh-stat__num--green" id="stat-to-dispatch">{{ to_dispatch_count|default:"0" }}</span>
         <span class="wh-stat__label">To Dispatch</span>
       </div>
     </div>
   </div>
 
-  <!-- ── TABLE CARD ───────────────────────────────── -->
+  <!-- ── MAIN CARD ────────────────────────────────── -->
   <div class="wh-card">
     <div class="wh-card__header">
-      <div class="wh-card__header-left">
-        <div class="wh-card__icon">📦</div>
-        <div>
-          <div class="wh-card__title">All Dispatches</div>
-          <div class="wh-card__subtitle">Rows requiring packing or dispatch action are highlighted</div>
+      <div class="wh-card__top-row">
+        <div class="wh-card__header-left">
+          <div class="wh-card__icon">📦</div>
+          <div>
+            <div class="wh-card__title">All Dispatches</div>
+            <div class="wh-card__subtitle">Rows requiring packing or dispatch action are highlighted</div>
+          </div>
+        </div>
+
+        <div class="wh-header-controls">
+          <button type="button" id="wh-expand-all-btn" class="wh-expand-all-btn" onclick="whToggleExpandAll()">
+            ▾ Expand All
+          </button>
+          <div class="wh-view-toggle" role="group" aria-label="View mode">
+            <button type="button" id="btn-view-table" class="wh-view-btn" onclick="whSetView('table')">
+              ☰ Table
+            </button>
+            <button type="button" id="btn-view-cards" class="wh-view-btn" onclick="whSetView('cards')">
+              ▤ Cards
+            </button>
+          </div>
         </div>
       </div>
+
+      <!-- ── FILTER BAR ─────────────────────────────── -->
       <div class="wh-filter-bar">
         <div class="wh-search">
           <span class="wh-search__icon">🔍</span>
-          <input type="text" placeholder="Search customer, PI…" oninput="whFilterTable(this.value)">
+          <input
+            type="text"
+            id="wh-search-input"
+            placeholder="Search customer, PI #, invoice, shipment…"
+            oninput="whOnFilterChange()"
+          >
+          <button type="button" id="wh-search-clear" class="wh-search__clear" onclick="whClearSearch()" title="Clear search">✕</button>
         </div>
+
+        <select id="wh-filter-status" class="wh-filter-select" onchange="whOnFilterChange()" aria-label="Filter by status">
+          <option value="">All Statuses</option>
+          <option value="waiting_for_packing">Awaiting Packing</option>
+          <option value="packing_approved">Packing Approved</option>
+          <option value="packed_awaiting_approval">Pending Review</option>
+          <option value="requested">Requested</option>
+          <option value="dispatched_by_warehouse">Dispatched</option>
+          <option value="completed">Completed</option>
+          <option value="packing_rejected">Packing Rejected</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+
+        <select id="wh-filter-shipment" class="wh-filter-select" onchange="whOnFilterChange()" aria-label="Filter by shipment">
+          <option value="">All Shipments</option>
+        </select>
+
+        <select id="wh-sort-by" class="wh-filter-select" onchange="whOnFilterChange()" aria-label="Sort dispatches">
+          <option value="newest">Sort: Newest First</option>
+          <option value="oldest">Sort: Oldest First</option>
+          <option value="action_first">Sort: Action First</option>
+          <option value="longest_wait">Sort: Longest Wait</option>
+        </select>
+
+        <button type="button" class="wh-btn-reset" onclick="whResetFilters()">
+          Reset
+        </button>
+      </div>
+
+      <!-- ── DATE FILTER ROW ────────────────────────── -->
+      <div class="wh-date-row">
+        <div class="wh-date-group">
+          <div class="wh-date-field">
+            <label for="wh-date-from" class="wh-date-label">From</label>
+            <input type="date" id="wh-date-from" class="wh-date-input" onchange="whOnDateInputChange()">
+          </div>
+          <div class="wh-date-field">
+            <label for="wh-date-to" class="wh-date-label">To</label>
+            <input type="date" id="wh-date-to" class="wh-date-input" onchange="whOnDateInputChange()">
+          </div>
+        </div>
+
+        <div class="wh-presets" role="group" aria-label="Quick date presets">
+          <button type="button" class="wh-preset-btn is-active" data-preset="all" onclick="whApplyDatePreset('all', this)">All Dates</button>
+          <button type="button" class="wh-preset-btn" data-preset="today" onclick="whApplyDatePreset('today', this)">Today</button>
+          <button type="button" class="wh-preset-btn" data-preset="yesterday" onclick="whApplyDatePreset('yesterday', this)">Yesterday</button>
+          <button type="button" class="wh-preset-btn" data-preset="7d" onclick="whApplyDatePreset('7d', this)">Last 7 Days</button>
+          <button type="button" class="wh-preset-btn" data-preset="month" onclick="whApplyDatePreset('month', this)">This Month</button>
+        </div>
+      </div>
+
+      <div class="wh-filter-meta">
+        <span id="wh-result-summary">Loading dispatches…</span>
+        <span class="wh-priority-note">
+          <span class="wh-priority-dot"></span>
+          Highlighted rows require packing or dispatch action
+        </span>
       </div>
     </div>
 
-    <div class="wh-table-wrap">
+    <!-- ── TABLE VIEW ─────────────────────────────── -->
+    <div class="wh-table-wrap" id="wh-table-wrap">
       <table class="wh-table" id="wh-table">
         <thead>
           <tr>
             <th>PI</th>
+            <th>Date</th>
             <th>Customer</th>
             <th>Status</th>
             <th>Invoice No.</th>
@@ -413,20 +1078,144 @@
             <th>Action</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="wh-table-body">
           {% for dispatch in dispatches %}
-          <tr class="{% if dispatch.status == 'waiting_for_packing' or dispatch.status == 'packing_approved' %}wh-row--action{% endif %}">
+          {% with ship_name=dispatch.shipment_method.name|default:"" inv_files=dispatch.invoice_files.all %}
+          <tr
+            class="wh-item-row {% if dispatch.status == 'waiting_for_packing' or dispatch.status == 'packing_approved' %}wh-row--action{% endif %}"
+            data-id="{{ dispatch.id }}"
+            data-status="{{ dispatch.warehouse_status|default:dispatch.status }}"
+            data-shipment="{{ ship_name|lower }}"
+            data-shipment-label="{{ ship_name }}"
+            data-date="{{ dispatch.created_at|date:'Y-m-d' }}"
+            data-ts="{{ dispatch.created_at|date:'U' }}"
+            data-raw-duration="{{ dispatch.time_in_stage }}"
+            data-search="#{{ dispatch.invoice.id }} {{ dispatch.invoice.customer.name }} {{ dispatch.invoice_number|default:'' }} {{ ship_name }} {{ dispatch.created_at|date:'d M Y' }} {{ dispatch.get_status_display }}"
+          >
             <td>
               {% if request.user|can:"proforma.view" %}
-                <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" class="wh-mono">
+                <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" rel="noopener noreferrer" class="wh-mono" title="Open Proforma Invoice #{{ dispatch.invoice.id }}">
                   #{{ dispatch.invoice.id }}
                 </a>
               {% else %}
-                <span class="wh-mono">#{{ dispatch.invoice.id }}</span>
+                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-mono" title="Open Dispatch #{{ dispatch.id }}">
+                  #{{ dispatch.invoice.id }}
+                </a>
               {% endif %}
             </td>
-            <td><span class="wh-customer">{{ dispatch.invoice.customer.name }}</span></td>
+
             <td>
+              <div class="wh-date-main">{{ dispatch.created_at|date:"d M Y" }}</div>
+              <div class="wh-date-sub">{{ dispatch.created_at|date:"h:i A" }}</div>
+            </td>
+
+            <td><span class="wh-customer">{{ dispatch.invoice.customer.name }}</span></td>
+
+            <td>
+              {% with ws=dispatch.warehouse_status|default:dispatch.status %}
+              {% if ws == "requested" %}
+                <span class="wh-badge wh-badge--requested">Requested</span>
+              {% elif ws == "waiting_for_packing" %}
+                <span class="wh-badge wh-badge--packing">Awaiting Packing</span>
+              {% elif ws == "packed_awaiting_approval" %}
+                <span class="wh-badge wh-badge--review">Pending Review</span>
+              {% elif ws == "packing_approved" %}
+                <span class="wh-badge wh-badge--approved">Packing Approved</span>
+              {% elif ws == "dispatched_by_warehouse" %}
+                <span class="wh-badge wh-badge--dispatched">Dispatched</span>
+              {% elif ws == "completed" %}
+                <span class="wh-badge wh-badge--completed">Completed</span>
+              {% elif ws == "packing_rejected" %}
+                <span class="wh-badge wh-badge--rejected">Packing Rejected</span>
+              {% else %}
+                <span class="wh-badge wh-badge--default">{{ dispatch.get_status_display }}</span>
+              {% endif %}
+              {% endwith %}
+              {% if dispatch.warehouse_item_count %}
+                <div style="font-size:10.5px; color:var(--text-muted); margin-top:3px;">{{ dispatch.warehouse_item_count }} warehouse item(s)</div>
+              {% endif %}
+            </td>
+
+            <td>
+              {% if inv_files and inv_files.0.pdf %}
+                <a href="{{ inv_files.0.pdf.url }}" target="_blank" rel="noopener noreferrer" class="wh-inv-link wh-inv-link--pdf" title="Open uploaded Invoice PDF">
+                  ↗ {{ dispatch.invoice_number|default:"View PDF" }}
+                </a>
+                {% if inv_files|length > 1 %}
+                  <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-inv-more" title="{{ inv_files|length }} invoice files attached — open to view all">
+                    +{{ inv_files|length|add:"-1" }}
+                  </a>
+                {% endif %}
+              {% elif dispatch.invoice_number %}
+                {% if request.user|can:"proforma.view" %}
+                  <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" rel="noopener noreferrer" class="wh-inv-link" title="Open Proforma Invoice #{{ dispatch.invoice.id }}">
+                    ↗ {{ dispatch.invoice_number }}
+                  </a>
+                {% else %}
+                  <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-inv-link" title="Open Dispatch Details">
+                    ↗ {{ dispatch.invoice_number }}
+                  </a>
+                {% endif %}
+              {% else %}
+                <span class="wh-mono wh-mono--muted">—</span>
+              {% endif %}
+            </td>
+
+            <td>
+              {% if dispatch.shipment_method %}
+                {{ dispatch.shipment_method.name }}
+              {% else %}
+                <span style="color:var(--text-muted);">—</span>
+              {% endif %}
+            </td>
+
+            <td><span class="wh-time" data-raw-duration="{{ dispatch.time_in_stage }}">{{ dispatch.time_in_stage }}</span></td>
+
+            <td>
+              {% with ws=dispatch.warehouse_status|default:dispatch.status %}
+              {% if ws == "waiting_for_packing" %}
+                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--packing">
+                  📦 Pack Now
+                </a>
+              {% elif ws == "packing_approved" %}
+                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--primary">
+                  🚚 Dispatch
+                </a>
+              {% else %}
+                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--ghost">
+                  → Open
+                </a>
+              {% endif %}
+              {% endwith %}
+            </td>
+          </tr>
+          {% endwith %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- ── EXPANDABLE CARD VIEW ───────────────────── -->
+    <div class="wh-cards-wrap" id="wh-cards-wrap">
+      {% for dispatch in dispatches %}
+      {% with ship_name=dispatch.shipment_method.name|default:"" inv_files=dispatch.invoice_files.all %}
+      <div
+        class="wh-dcard {% if dispatch.warehouse_status == 'waiting_for_packing' or dispatch.warehouse_status == 'packing_approved' %}wh-dcard--action{% endif %}"
+        data-id="{{ dispatch.id }}"
+      >
+        <div class="wh-dcard__summary" onclick="whToggleCard(this, event)">
+          <div class="wh-dcard__summary-main">
+            <div class="wh-dcard__top-meta">
+              {% if request.user|can:"proforma.view" %}
+                <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" rel="noopener noreferrer" class="wh-mono" onclick="event.stopPropagation()">
+                  #{{ dispatch.invoice.id }}
+                </a>
+              {% else %}
+                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-mono" onclick="event.stopPropagation()">
+                  #{{ dispatch.invoice.id }}
+                </a>
+              {% endif %}
+              <span class="wh-dcard__date">{{ dispatch.created_at|date:"d M Y" }}</span>
               {% if dispatch.status == "requested" %}
                 <span class="wh-badge wh-badge--requested">Requested</span>
               {% elif dispatch.status == "waiting_for_packing" %}
@@ -439,60 +1228,169 @@
                 <span class="wh-badge wh-badge--dispatched">Dispatched</span>
               {% elif dispatch.status == "completed" %}
                 <span class="wh-badge wh-badge--completed">Completed</span>
+              {% elif dispatch.status == "packing_rejected" %}
+                <span class="wh-badge wh-badge--rejected">Packing Rejected</span>
               {% else %}
                 <span class="wh-badge wh-badge--default">{{ dispatch.get_status_display }}</span>
               {% endif %}
-            </td>
-           <td>
-              {% if dispatch.invoice_number %}
-                <span class="wh-mono">{{ dispatch.invoice_number }}</span>
-              {% else %}
-                <span class="wh-mono" style="color:var(--text-muted);">—</span>
+            </div>
+
+            <div class="wh-dcard__customer">{{ dispatch.invoice.customer.name }}</div>
+
+            <div class="wh-dcard__subline">
+              {% if inv_files and inv_files.0.pdf %}
+                <a href="{{ inv_files.0.pdf.url }}" target="_blank" rel="noopener noreferrer" class="wh-inv-link wh-inv-link--pdf" onclick="event.stopPropagation()">
+                  ↗ {{ dispatch.invoice_number|default:"Invoice PDF" }}
+                </a>
+              {% elif dispatch.invoice_number %}
+                {% if request.user|can:"proforma.view" %}
+                  <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" rel="noopener noreferrer" class="wh-inv-link" onclick="event.stopPropagation()">
+                    ↗ {{ dispatch.invoice_number }}
+                  </a>
+                {% else %}
+                  <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-inv-link" onclick="event.stopPropagation()">
+                    ↗ {{ dispatch.invoice_number }}
+                  </a>
+                {% endif %}
               {% endif %}
-            </td>
-            <td>
               {% if dispatch.shipment_method %}
-                {{ dispatch.shipment_method.name }}
-              {% else %}
-                <span style="color:var(--text-muted);">—</span>
+                <span>• {{ dispatch.shipment_method.name }}</span>
               {% endif %}
-            </td>
-            <td><span class="wh-time">{{ dispatch.time_in_stage }}</span></td>
-            <td>
-              {% if dispatch.status == "waiting_for_packing" %}
-                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--packing">
-                  📦 Pack Now
-                </a>
-              {% elif dispatch.status == "packing_approved" %}
-                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--primary">
-                  🚚 Dispatch
-                </a>
-              {% else %}
-                <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--primary">
-                  → Open
-                </a>
+            </div>
+          </div>
+
+          <div class="wh-dcard__summary-right">
+              {% with ws=dispatch.warehouse_status|default:dispatch.status %}
+              {% if ws == "waiting_for_packing" %}
+                <span class="wh-dcard__action-pill wh-dcard__action-pill--pack">Pack</span>
+              {% elif ws == "packing_approved" %}
+                <span class="wh-dcard__action-pill wh-dcard__action-pill--dispatch">Dispatch</span>
               {% endif %}
-            </td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="7">
-              <div class="wh-empty">
-                <span>📭</span>
-                <strong>No dispatches assigned</strong>
-                Nothing in the queue — check back soon.
+              {% endwith %}
+            <span class="wh-dcard__chevron">▾</span>
+          </div>
+        </div>
+
+        <div class="wh-dcard__body">
+          <div class="wh-dcard__grid">
+            <div>
+              <div class="wh-dcard__field-label">Date &amp; Time</div>
+              <div class="wh-dcard__field-val">{{ dispatch.created_at|date:"d M Y, h:i A" }}</div>
+            </div>
+            <div>
+              <div class="wh-dcard__field-label">Time in Stage</div>
+              <div class="wh-dcard__field-val">
+                <span class="wh-time" data-raw-duration="{{ dispatch.time_in_stage }}">{{ dispatch.time_in_stage }}</span>
               </div>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+            </div>
+            <div>
+              <div class="wh-dcard__field-label">Invoice No.</div>
+              <div class="wh-dcard__field-val">
+                {% if inv_files and inv_files.0.pdf %}
+                  <a href="{{ inv_files.0.pdf.url }}" target="_blank" rel="noopener noreferrer" class="wh-inv-link wh-inv-link--pdf">
+                    ↗ {{ dispatch.invoice_number|default:"View Invoice PDF" }}
+                  </a>
+                  {% if inv_files|length > 1 %}
+                    <div class="wh-dcard__pdfs">
+                      {% for f in inv_files %}
+                        {% if f.pdf %}
+                          <a href="{{ f.pdf.url }}" target="_blank" rel="noopener noreferrer" class="wh-inv-more">
+                            PDF {{ forloop.counter }}
+                          </a>
+                        {% endif %}
+                      {% endfor %}
+                    </div>
+                  {% endif %}
+                {% elif dispatch.invoice_number %}
+                  {% if request.user|can:"proforma.view" %}
+                    <a href="{% url 'proforma_detail' dispatch.invoice.id %}" target="_blank" rel="noopener noreferrer" class="wh-inv-link">
+                      ↗ {{ dispatch.invoice_number }}
+                    </a>
+                  {% else %}
+                    <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-inv-link">
+                      ↗ {{ dispatch.invoice_number }}
+                    </a>
+                  {% endif %}
+                {% else %}
+                  <span class="wh-mono wh-mono--muted">—</span>
+                {% endif %}
+              </div>
+            </div>
+            <div>
+              <div class="wh-dcard__field-label">Shipment</div>
+              <div class="wh-dcard__field-val">
+                {% if dispatch.shipment_method %}
+                  {{ dispatch.shipment_method.name }}
+                {% else %}
+                  <span style="color:var(--text-muted);">—</span>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+
+          <div class="wh-dcard__footer">
+            {% if dispatch.status == "waiting_for_packing" %}
+              <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--packing">
+                📦 Pack Now
+              </a>
+            {% elif dispatch.status == "packing_approved" %}
+              <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--primary">
+                🚚 Dispatch
+              </a>
+            {% else %}
+              <a href="{% url 'dispatch_detail' dispatch.id %}" class="wh-btn wh-btn--ghost">
+                → Open Details
+              </a>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endwith %}
+      {% endfor %}
     </div>
 
-    <div class="wh-legend">
-      <span class="wh-legend__dot"></span>
-      Highlighted rows require warehouse action (packing or dispatch)
+    <!-- ── EMPTY STATE ────────────────────────────── -->
+    <div class="wh-empty" id="wh-empty-state" style="display:none;">
+      <span>📭</span>
+      <strong>No matching dispatches found</strong>
+      <span>Try adjusting your search, status, shipment, or date filters.</span>
     </div>
+
+    <!-- ── PAGINATION BAR ─────────────────────────── -->
+    {% if is_paginated %}
+    <div class="wh-pagination">
+      <div class="wh-pagination__left">
+        <span class="wh-pagination__info">
+          Showing {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ paginator.count }} (Page {{ page_obj.number }} of {{ paginator.num_pages }})
+        </span>
+      </div>
+      <div class="wh-pagination__controls">
+        {% if page_obj.has_previous %}
+          <a class="wh-pg-btn" href="?page=1{% for key, value in request.GET.items %}{% if key != 'page' and value %}&{{ key }}={{ value|urlencode }}{% endif %}{% endfor %}">« First</a>
+          <a class="wh-pg-btn" href="?page={{ page_obj.previous_page_number }}{% for key, value in request.GET.items %}{% if key != 'page' and value %}&{{ key }}={{ value|urlencode }}{% endif %}{% endfor %}">← Prev</a>
+        {% endif %}
+        <span class="wh-pg-btn is-active">{{ page_obj.number }}</span>
+        {% if page_obj.has_next %}
+          <a class="wh-pg-btn" href="?page={{ page_obj.next_page_number }}{% for key, value in request.GET.items %}{% if key != 'page' and value %}&{{ key }}={{ value|urlencode }}{% endif %}{% endfor %}">Next →</a>
+          <a class="wh-pg-btn" href="?page={{ paginator.num_pages }}{% for key, value in request.GET.items %}{% if key != 'page' and value %}&{{ key }}={{ value|urlencode }}{% endif %}{% endfor %}">Last »</a>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div class="wh-pagination" id="wh-pagination">
+      <div class="wh-pagination__left">
+        <span class="wh-pagination__info" id="wh-pagination-info"></span>
+        <select id="wh-per-page" class="wh-per-page" onchange="whOnPerPageChange()" aria-label="Rows per page">
+          <option value="15">15 / page</option>
+          <option value="25" selected>25 / page</option>
+          <option value="50">50 / page</option>
+          <option value="100">100 / page</option>
+          <option value="all">All</option>
+        </select>
+      </div>
+      <div class="wh-pagination__controls" id="wh-pagination-controls"></div>
+    </div>
+    {% endif %}
   </div>
 
   {% else %}
@@ -512,14 +1410,446 @@
 </div>
 
 <script>
-  function whFilterTable(query) {
-    const q = query.toLowerCase();
-    const rows = document.querySelectorAll('#wh-table tbody tr');
-    rows.forEach(row => {
-      const text = row.textContent.toLowerCase();
-      row.style.display = text.includes(q) ? '' : 'none';
-    });
-  }
+  (function () {
+    const SERVER_PAGINATED = {% if is_paginated %}true{% else %}false{% endif %};
+    let pageSize = 25;
+    let currentPage = 1;
+    let currentView = (function () {
+      try {
+        const saved = sessionStorage.getItem('wh_view_mode');
+        if (saved === 'table' || saved === 'cards') return saved;
+      } catch (e) {}
+      return window.innerWidth < 768 ? 'cards' : 'table';
+    })();
+    let allExpanded = false;
+    let records = [];
+
+    function parseDurationSeconds(raw) {
+      if (!raw) return 0;
+      const m = raw.trim().match(/^(?:(\d+)\s+days?,\s*)?(\d+):(\d+):(\d+)/i);
+      if (!m) return 0;
+      return (
+        parseInt(m[1] || '0', 10) * 86400 +
+        parseInt(m[2] || '0', 10) * 3600 +
+        parseInt(m[3] || '0', 10) * 60 +
+        parseInt(m[4] || '0', 10)
+      );
+    }
+
+    function formatDuration(raw) {
+      if (!raw) return '—';
+      const trimmed = raw.trim();
+      const match = trimmed.match(/^(?:(\d+)\s+days?,\s*)?(\d+):(\d+):(\d+)/i);
+      if (!match) return trimmed.split('.')[0];
+      const days = parseInt(match[1] || '0', 10);
+      const hrs = parseInt(match[2] || '0', 10);
+      const mins = parseInt(match[3] || '0', 10);
+      if (days > 0) return days + 'd ' + hrs + 'h';
+      if (hrs > 0) return hrs + 'h ' + mins + 'm';
+      return mins + 'm';
+    }
+
+    function toLocalIsoDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return y + '-' + m + '-' + day;
+    }
+
+    function statusPriority(status) {
+      if (status === 'waiting_for_packing') return 1;
+      if (status === 'packing_approved') return 2;
+      if (status === 'packed_awaiting_approval') return 3;
+      if (status === 'requested') return 4;
+      if (status === 'packing_rejected') return 5;
+      if (status === 'dispatched_by_warehouse') return 6;
+      if (status === 'completed') return 7;
+      return 8;
+    }
+
+    function initDashboard() {
+      const tbody = document.getElementById('wh-table-body');
+      const cardsWrap = document.getElementById('wh-cards-wrap');
+      if (!tbody || !cardsWrap) return;
+
+      // Format durations cleanly
+      document.querySelectorAll('.wh-time[data-raw-duration]').forEach(el => {
+        const raw = el.getAttribute('data-raw-duration');
+        el.title = raw;
+        el.textContent = formatDuration(raw);
+      });
+
+      const cardById = {};
+      cardsWrap.querySelectorAll('.wh-dcard[data-id]').forEach(card => {
+        cardById[card.getAttribute('data-id')] = card;
+      });
+
+      const rows = Array.from(tbody.querySelectorAll('tr.wh-item-row[data-id]'));
+      const shipmentMap = new Map();
+      let hasUnassigned = false;
+      let toPack = 0;
+      let toDispatch = 0;
+
+      records = rows.map(tr => {
+        const id = tr.getAttribute('data-id');
+        const status = tr.getAttribute('data-status') || '';
+        const shipment = tr.getAttribute('data-shipment') || '';
+        const shipmentLabel = tr.getAttribute('data-shipment-label') || '';
+        const dateStr = tr.getAttribute('data-date') || '';
+        const ts = parseInt(tr.getAttribute('data-ts') || '0', 10);
+        const waitSec = parseDurationSeconds(tr.getAttribute('data-raw-duration') || '');
+        const search = (tr.getAttribute('data-search') || tr.textContent || '').toLowerCase();
+
+        if (shipment) {
+          shipmentMap.set(shipment, shipmentLabel);
+        } else {
+          hasUnassigned = true;
+        }
+        if (status === 'waiting_for_packing') toPack++;
+        if (status === 'packing_approved') toDispatch++;
+
+        return {
+          id,
+          tr,
+          card: cardById[id] || null,
+          status,
+          shipment,
+          dateStr,
+          ts,
+          waitSec,
+          priority: statusPriority(status),
+          search,
+        };
+      });
+
+      // Update stats reliably when not server-paginated
+      if (!SERVER_PAGINATED) {
+        const statTotal = document.getElementById('stat-total');
+        const statPack = document.getElementById('stat-to-pack');
+        const statDisp = document.getElementById('stat-to-dispatch');
+        if (statTotal) statTotal.textContent = records.length;
+        if (statPack) statPack.textContent = toPack;
+        if (statDisp) statDisp.textContent = toDispatch;
+      }
+
+      // Populate shipment dropdown
+      const shipSelect = document.getElementById('wh-filter-shipment');
+      if (shipSelect) {
+        Array.from(shipmentMap.entries())
+          .sort((a, b) => a[1].localeCompare(b[1]))
+          .forEach(([val, label]) => {
+            const opt = document.createElement('option');
+            opt.value = val;
+            opt.textContent = label;
+            shipSelect.appendChild(opt);
+          });
+        if (hasUnassigned) {
+          const opt = document.createElement('option');
+          opt.value = '__none__';
+          opt.textContent = 'Unassigned';
+          shipSelect.appendChild(opt);
+        }
+      }
+
+      whSetView(currentView);
+      render();
+    }
+
+    function getFilteredAndSorted() {
+      const q = (document.getElementById('wh-search-input')?.value || '').trim().toLowerCase();
+      const statusVal = document.getElementById('wh-filter-status')?.value || '';
+      const shipVal = document.getElementById('wh-filter-shipment')?.value || '';
+      const fromVal = document.getElementById('wh-date-from')?.value || '';
+      const toVal = document.getElementById('wh-date-to')?.value || '';
+      const sortVal = document.getElementById('wh-sort-by')?.value || 'newest';
+
+      const filtered = records.filter(rec => {
+        if (q && !rec.search.includes(q)) return false;
+        if (statusVal && rec.status !== statusVal) return false;
+        if (shipVal) {
+          if (shipVal === '__none__' && rec.shipment !== '') return false;
+          if (shipVal !== '__none__' && rec.shipment !== shipVal) return false;
+        }
+        if (fromVal && rec.dateStr && rec.dateStr < fromVal) return false;
+        if (toVal && rec.dateStr && rec.dateStr > toVal) return false;
+        return true;
+      });
+
+      filtered.sort((a, b) => {
+        if (sortVal === 'oldest') return a.ts - b.ts;
+        if (sortVal === 'action_first') {
+          if (a.priority !== b.priority) return a.priority - b.priority;
+          return b.ts - a.ts;
+        }
+        if (sortVal === 'longest_wait') return b.waitSec - a.waitSec;
+        return b.ts - a.ts;
+      });
+
+      return filtered;
+    }
+
+    function updateActiveStatPill() {
+      const statusVal = document.getElementById('wh-filter-status')?.value || '';
+      document.getElementById('stat-card-total')?.classList.toggle('is-active', statusVal === '');
+      document.getElementById('stat-card-pack')?.classList.toggle('is-active', statusVal === 'waiting_for_packing');
+      document.getElementById('stat-card-dispatch')?.classList.toggle('is-active', statusVal === 'packing_approved');
+    }
+
+    function render() {
+      const tbody = document.getElementById('wh-table-body');
+      const cardsWrap = document.getElementById('wh-cards-wrap');
+      const searchInput = document.getElementById('wh-search-input');
+      const clearBtn = document.getElementById('wh-search-clear');
+      if (clearBtn && searchInput) {
+        clearBtn.classList.toggle('is-visible', searchInput.value.length > 0);
+      }
+      updateActiveStatPill();
+
+      const filtered = getFilteredAndSorted();
+      const totalMatched = filtered.length;
+
+      // Reorder DOM nodes to match sort
+      filtered.forEach(rec => {
+        if (tbody) tbody.appendChild(rec.tr);
+        if (cardsWrap && rec.card) cardsWrap.appendChild(rec.card);
+      });
+
+      let startIdx = 0;
+      let endIdx = totalMatched;
+      let totalPages = 1;
+
+      if (!SERVER_PAGINATED && pageSize > 0) {
+        totalPages = Math.max(1, Math.ceil(totalMatched / pageSize));
+        if (currentPage > totalPages) currentPage = totalPages;
+        startIdx = (currentPage - 1) * pageSize;
+        endIdx = startIdx + pageSize;
+      }
+
+      const visibleIds = new Set(filtered.slice(startIdx, endIdx).map(r => r.id));
+
+      records.forEach(rec => {
+        const show = visibleIds.has(rec.id);
+        rec.tr.style.display = show ? '' : 'none';
+        if (rec.card) rec.card.style.display = show ? '' : 'none';
+      });
+
+      const emptyState = document.getElementById('wh-empty-state');
+      if (emptyState) {
+        emptyState.style.display = totalMatched === 0 ? 'flex' : 'none';
+      }
+
+      const summary = document.getElementById('wh-result-summary');
+      if (summary) {
+        if (totalMatched === 0) {
+          summary.innerHTML = 'Showing <strong>0</strong> of <strong>' + records.length + '</strong> dispatches';
+        } else {
+          const fromNum = startIdx + 1;
+          const toNum = Math.min(endIdx, totalMatched);
+          summary.innerHTML =
+            'Showing <strong>' + fromNum + '–' + toNum + '</strong> of <strong>' + totalMatched + '</strong>' +
+            (totalMatched !== records.length ? ' (filtered from ' + records.length + ' total)' : ' dispatches');
+        }
+      }
+
+      if (!SERVER_PAGINATED) {
+        renderPagination(totalMatched, totalPages);
+      }
+    }
+
+    function renderPagination(totalMatched, totalPages) {
+      const bar = document.getElementById('wh-pagination');
+      const info = document.getElementById('wh-pagination-info');
+      const controls = document.getElementById('wh-pagination-controls');
+      if (!bar || !info || !controls) return;
+
+      if (totalMatched === 0) {
+        bar.style.display = 'none';
+        return;
+      }
+      bar.style.display = 'flex';
+      info.textContent = pageSize === 0
+        ? 'Showing all ' + totalMatched + ' dispatches'
+        : 'Page ' + currentPage + ' of ' + totalPages;
+      controls.innerHTML = '';
+
+      if (totalPages <= 1) return;
+
+      const makeBtn = (label, page, disabled, active) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wh-pg-btn' + (active ? ' is-active' : '');
+        btn.textContent = label;
+        btn.disabled = disabled;
+        if (!disabled && !active) {
+          btn.onclick = function () {
+            currentPage = page;
+            render();
+            document.querySelector('.wh-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          };
+        }
+        return btn;
+      };
+
+      controls.appendChild(makeBtn('← Prev', currentPage - 1, currentPage === 1, false));
+
+      const pages = [];
+      for (let p = 1; p <= totalPages; p++) {
+        if (p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1) {
+          pages.push(p);
+        } else if (pages[pages.length - 1] !== '...') {
+          pages.push('...');
+        }
+      }
+      pages.forEach(item => {
+        if (item === '...') {
+          const span = document.createElement('span');
+          span.className = 'wh-pg-ellipsis';
+          span.textContent = '…';
+          controls.appendChild(span);
+        } else {
+          controls.appendChild(makeBtn(String(item), item, false, item === currentPage));
+        }
+      });
+
+      controls.appendChild(makeBtn('Next →', currentPage + 1, currentPage === totalPages, false));
+    }
+
+    function setActivePreset(presetName) {
+      document.querySelectorAll('.wh-preset-btn').forEach(btn => {
+        btn.classList.toggle('is-active', btn.getAttribute('data-preset') === presetName);
+      });
+    }
+
+    window.whOnFilterChange = function () {
+      currentPage = 1;
+      render();
+    };
+
+    window.whOnPerPageChange = function () {
+      const val = document.getElementById('wh-per-page')?.value || '25';
+      pageSize = val === 'all' ? 0 : parseInt(val, 10) || 25;
+      currentPage = 1;
+      render();
+    };
+
+    window.whOnDateInputChange = function () {
+      const fromVal = document.getElementById('wh-date-from')?.value || '';
+      const toVal = document.getElementById('wh-date-to')?.value || '';
+      setActivePreset(!fromVal && !toVal ? 'all' : '');
+      currentPage = 1;
+      render();
+    };
+
+    window.whApplyDatePreset = function (preset) {
+      const fromEl = document.getElementById('wh-date-from');
+      const toEl = document.getElementById('wh-date-to');
+      if (!fromEl || !toEl) return;
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      if (preset === 'all') {
+        fromEl.value = '';
+        toEl.value = '';
+      } else if (preset === 'today') {
+        const s = toLocalIsoDate(today);
+        fromEl.value = s;
+        toEl.value = s;
+      } else if (preset === 'yesterday') {
+        const y = new Date(today);
+        y.setDate(y.getDate() - 1);
+        const s = toLocalIsoDate(y);
+        fromEl.value = s;
+        toEl.value = s;
+      } else if (preset === '7d') {
+        const d7 = new Date(today);
+        d7.setDate(d7.getDate() - 6);
+        fromEl.value = toLocalIsoDate(d7);
+        toEl.value = toLocalIsoDate(today);
+      } else if (preset === 'month') {
+        const first = new Date(today.getFullYear(), today.getMonth(), 1);
+        fromEl.value = toLocalIsoDate(first);
+        toEl.value = toLocalIsoDate(today);
+      }
+
+      setActivePreset(preset);
+      currentPage = 1;
+      render();
+    };
+
+    window.whClearSearch = function () {
+      const el = document.getElementById('wh-search-input');
+      if (el) el.value = '';
+      whOnFilterChange();
+    };
+
+    window.whResetFilters = function () {
+      const s = document.getElementById('wh-search-input');
+      const st = document.getElementById('wh-filter-status');
+      const sh = document.getElementById('wh-filter-shipment');
+      const so = document.getElementById('wh-sort-by');
+      const df = document.getElementById('wh-date-from');
+      const dt = document.getElementById('wh-date-to');
+      if (s) s.value = '';
+      if (st) st.value = '';
+      if (sh) sh.value = '';
+      if (so) so.value = 'newest';
+      if (df) df.value = '';
+      if (dt) dt.value = '';
+      setActivePreset('all');
+      currentPage = 1;
+      render();
+    };
+
+    window.whQuickFilter = function (mode) {
+      const st = document.getElementById('wh-filter-status');
+      if (!st) return;
+      st.value = mode === 'all' ? '' : mode;
+      currentPage = 1;
+      render();
+    };
+
+    window.whSetView = function (view) {
+      currentView = view;
+      try { sessionStorage.setItem('wh_view_mode', view); } catch (e) {}
+      const tableWrap = document.getElementById('wh-table-wrap');
+      const cardsWrap = document.getElementById('wh-cards-wrap');
+      const btnTable = document.getElementById('btn-view-table');
+      const btnCards = document.getElementById('btn-view-cards');
+      const expandAllBtn = document.getElementById('wh-expand-all-btn');
+
+      if (tableWrap) tableWrap.classList.toggle('is-hidden', view !== 'table');
+      if (cardsWrap) cardsWrap.classList.toggle('is-visible', view === 'cards');
+      if (btnTable) btnTable.classList.toggle('is-active', view === 'table');
+      if (btnCards) btnCards.classList.toggle('is-active', view === 'cards');
+      if (expandAllBtn) expandAllBtn.classList.toggle('is-visible', view === 'cards');
+    };
+
+    window.whToggleCard = function (summaryEl, event) {
+      if (event && event.target.closest('a')) return;
+      const card = summaryEl.closest('.wh-dcard');
+      if (card) card.classList.toggle('is-open');
+    };
+
+    window.whToggleExpandAll = function () {
+      allExpanded = !allExpanded;
+      const btn = document.getElementById('wh-expand-all-btn');
+      document.querySelectorAll('#wh-cards-wrap .wh-dcard').forEach(card => {
+        if (card.style.display !== 'none') {
+          card.classList.toggle('is-open', allExpanded);
+        }
+      });
+      if (btn) {
+        btn.textContent = allExpanded ? '▴ Collapse All' : '▾ Expand All';
+      }
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initDashboard);
+    } else {
+      initDashboard();
+    }
+  })();
 </script>
 
 {% endblock %}

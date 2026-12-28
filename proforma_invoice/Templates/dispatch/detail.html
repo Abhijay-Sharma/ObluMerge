@@ -549,12 +549,16 @@
         </span>
       {% elif dispatch.status == "waiting_for_packing" %}
         <span class="dp-status-badge dp-status-badge--packing">Awaiting Packing</span>
+      {% elif dispatch.status == "waiting_for_vendor_docket" %}
+        <span class="dp-status-badge dp-status-badge--packing">Waiting Vendor Docket</span>
       {% elif dispatch.status == "packed_awaiting_approval" %}
         <span class="dp-status-badge dp-status-badge--review">Pending Review</span>
       {% elif dispatch.status == "packing_approved" %}
         <span class="dp-status-badge dp-status-badge--approved">Packing Approved</span>
       {% elif dispatch.status == "dispatched_by_warehouse" %}
         <span class="dp-status-badge dp-status-badge--dispatched">Dispatched</span>
+      {% elif dispatch.status == "partially_dispatched" %}
+        <span class="dp-status-badge dp-status-badge--review">Partially Dispatched</span>
       {% elif dispatch.status == "completed" %}
         <span class="dp-status-badge dp-status-badge--completed">Completed</span>
       {% else %}
@@ -607,9 +611,9 @@
       <div class="dp-detail-item">
         <div class="dp-detail-label">Tracking</div>
         <div class="dp-detail-value">
-          {% if dispatch.shipment_method %}
+          {% if primary_tracking_url %}
             <a
-              href="{{ dispatch.shipment_method.tracking_url }}{{ warehouse_dispatch.docket_number }}"
+              href="{{ primary_tracking_url }}"
               target="_blank"
               class="dp-btn-track"
             >
@@ -630,13 +634,47 @@
     </div>
   </div>
 
+  {% if shipments and shipment_progress.total > 0 %}
+  <!-- ── SHIPMENT PROGRESS BAR (PARTIAL / FULL) ────────────── -->
+  <div class="dp-card {% if shipment_progress.state == 'full' %}dp-card--success{% elif shipment_progress.state == 'partial' %}dp-card--warning{% else %}dp-card--info{% endif %}">
+    <div class="dp-card__header" style="justify-content: space-between; flex-wrap: wrap;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div class="dp-card__header-icon {% if shipment_progress.state == 'full' %}dp-card__header-icon--green{% elif shipment_progress.state == 'partial' %}dp-card__header-icon--yellow{% else %}dp-card__header-icon--cyan{% endif %}">
+          {% if shipment_progress.state == 'full' %}✅{% elif shipment_progress.state == 'partial' %}⏳{% else %}🚚{% endif %}
+        </div>
+        <div>
+          <div class="dp-card__title">
+            {% if shipment_progress.state == 'full' %}
+              Fully Dispatched ({{ shipment_progress.completed }}/{{ shipment_progress.total }} Shipments Completed)
+            {% elif shipment_progress.state == 'partial' %}
+              Partially Dispatched ({{ shipment_progress.completed }}/{{ shipment_progress.total }} Shipments Completed)
+            {% else %}
+              In Progress ({{ shipment_progress.completed }}/{{ shipment_progress.total }} Shipments Completed)
+            {% endif %}
+          </div>
+          <div class="dp-card__subtitle">
+            Each source (Our Warehouse / Vendor) completes independently; overall status completes once all finish.
+          </div>
+        </div>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        {% for s in shipments %}
+          <span class="dp-status-pill" style="{% if s.source_type == 'vendor' %}background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;{% else %}background:#E0F2FE;color:#0369A1;border:1px solid #BAE6FD;{% endif %}">
+            {{ s.source_label }} · {{ s.get_status_display }}
+          </span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
      <!-- ── PRODUCTS & QUANTITIES ─────────────────────────── -->
   <div class="dp-card">
     <div class="dp-card__header">
       <div class="dp-card__header-icon dp-card__header-icon--blue">📦</div>
       <div>
         <div class="dp-card__title">Order Items / Products</div>
-        <div class="dp-card__subtitle">Items and quantities included in this dispatch</div>
+        <div class="dp-card__subtitle">Items, quantities, and fulfillment source (Warehouse vs Vendor)</div>
       </div>
     </div>
     <div class="dp-card__body" style="padding: 0;">
@@ -645,28 +683,56 @@
           <tr>
             <th style="width: 50px;">#</th>
             <th>Product Name</th>
-            <th style="text-align: right; width: 120px;">Quantity</th>
+            <th style="text-align: right; width: 100px;">Quantity</th>
+            {% if shipments %}
+            <th style="width: 180px;">Fulfilled By</th>
+            <th style="width: 160px;">Shipment Status</th>
+            {% endif %}
           </tr>
         </thead>
         <tbody>
-          {% for item in dispatch.invoice.items.all %}
-          <tr>
-            <td style="color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">{{ forloop.counter }}</td>
-            <td style="font-weight: 500; color: var(--text-primary);">{{ item.product.name }}</td>
-            <td style="text-align: right; font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 13px;">
-              {{ item.quantity }}
-            </td>
-          </tr>
-          {% empty %}
-          <tr>
-            <td colspan="3">
-              <div class="dp-empty-state">
-                <span>📦</span>
-                No products found in this proforma invoice.
-              </div>
-            </td>
-          </tr>
-          {% endfor %}
+          {% if line_items and shipments %}
+            {% for line in line_items %}
+            <tr>
+              <td style="color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">{{ forloop.counter }}</td>
+              <td style="font-weight: 500; color: var(--text-primary);">{{ line.invoice_item.product.name }}</td>
+              <td style="text-align: right; font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 13px;">
+                {{ line.invoice_item.quantity }}
+              </td>
+              <td>
+                <span class="dp-status-pill" style="{% if line.source_type == 'vendor' %}background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;{% else %}background:#E0F2FE;color:#0369A1;border:1px solid #BAE6FD;{% endif %}">
+                  {% if line.source_type == 'vendor' and line.vendor %}🏭 {{ line.vendor.name }}{% else %}🏢 Our Warehouse{% endif %}
+                </span>
+              </td>
+              <td>
+                {% if line.shipment %}
+                  <span class="dp-status-pill">{{ line.shipment.get_status_display }}</span>
+                {% else %}
+                  <span class="dp-detail-value--muted">Unassigned</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          {% else %}
+            {% for item in dispatch.invoice.items.all %}
+            <tr>
+              <td style="color: var(--text-muted); font-family: 'JetBrains Mono', monospace;">{{ forloop.counter }}</td>
+              <td style="font-weight: 500; color: var(--text-primary);">{{ item.product.name }}</td>
+              <td style="text-align: right; font-weight: 600; font-family: 'JetBrains Mono', monospace; font-size: 13px;">
+                {{ item.quantity }}
+              </td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="3">
+                <div class="dp-empty-state">
+                  <span>📦</span>
+                  No products found in this proforma invoice.
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          {% endif %}
         </tbody>
       </table>
     </div>
@@ -683,14 +749,49 @@
       <div class="dp-card__header">
         <div class="dp-card__header-icon dp-card__header-icon--yellow">🧾</div>
         <div>
-          <div class="dp-card__title">Accounts Processing</div>
-          <div class="dp-card__subtitle">Complete invoice details to notify the warehouse</div>
+          <div class="dp-card__title">Accounts Processing &amp; Source Assignment</div>
+          <div class="dp-card__subtitle">Choose Warehouse or 3rd-Party Vendor for each product, upload invoice PDF, and start dispatch</div>
         </div>
       </div>
       <div class="dp-card__body">
         <form method="post" enctype="multipart/form-data" action="{% url 'notify_warehouse' dispatch.id %}">
           {% csrf_token %}
           <div class="dp-form">
+
+            <!-- Per-product Source Assignment -->
+            <div class="dp-field">
+              <label class="dp-label">Assign Products (Our Warehouse vs. Vendor) <span>*</span></label>
+              <div style="border:1px solid var(--border); border-radius:var(--radius-sm); overflow:hidden;">
+                <table class="dp-table">
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th style="width:80px; text-align:right;">Qty</th>
+                      <th style="width:240px;">Send From</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for item in dispatch.invoice.items.all %}
+                    <tr>
+                      <td style="font-weight:500; color:var(--text-primary);">{{ item.product.name }}</td>
+                      <td style="text-align:right; font-family:'JetBrains Mono', monospace; font-weight:600;">{{ item.quantity }}</td>
+                      <td>
+                        <select name="source_{{ item.id }}" class="dp-select" style="padding:7px 10px; font-size:13px;" required>
+                          <option value="warehouse">🏢 Our Warehouse</option>
+                          {% for vendor in vendors %}
+                            <option value="vendor:{{ vendor.id }}">🏭 Vendor: {{ vendor.name }}</option>
+                          {% endfor %}
+                        </select>
+                      </td>
+                    </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              <span style="font-size:11.5px; color:var(--text-muted);">
+                Warehouse items go through packing photo review. Vendor items (e.g. Hydrotech, Ark, Akkilum) skip warehouse packing and wait for docket number.
+              </span>
+            </div>
 
             <div class="dp-field">
               <label class="dp-label">Invoice Number <span>*</span></label>
@@ -709,12 +810,12 @@
 
             <div class="dp-field">
               <label class="dp-label">Invoice PDF(s) <span>*</span></label>
-              <input type="file" name="invoice_pdf " accept=".pdf" class="dp-input dp-file-input" multiple required>
+              <input type="file" name="invoice_pdf" accept=".pdf" class="dp-input dp-file-input" multiple required>
             </div>
 
             <div class="dp-form-actions">
               <button type="submit" class="dp-btn dp-btn--primary">
-                📨 Notify Warehouse
+                📨 Proceed &amp; Notify
               </button>
             </div>
 
@@ -725,8 +826,64 @@
     {% endif %}
   {% endif %}
 
+  <!-- VENDOR SHIPMENTS (3RD-PARTY DOCKET & COMPLETE) -->
+  {% if vendor_shipments and is_accountant %}
+    {% for vs in vendor_shipments %}
+    <div class="dp-card {% if vs.status == 'completed' %}dp-card--success{% else %}dp-card--info{% endif %}">
+      <div class="dp-card__header" style="justify-content:space-between; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div class="dp-card__header-icon {% if vs.status == 'completed' %}dp-card__header-icon--green{% else %}dp-card__header-icon--cyan{% endif %}">🏭</div>
+          <div>
+            <div class="dp-card__title">Vendor Shipment — {{ vs.vendor.name }}</div>
+            <div class="dp-card__subtitle">
+              {% for li in vs.items.all %}{{ li.invoice_item.product.name }} ({{ li.invoice_item.quantity }}){% if not forloop.last %}, {% endif %}{% endfor %}
+            </div>
+          </div>
+        </div>
+        <span class="dp-status-pill" style="{% if vs.status == 'completed' %}background:var(--success-lt);color:var(--success);{% else %}background:#FEF3C7;color:#92400E;{% endif %}">
+          {{ vs.get_status_display }}
+        </span>
+      </div>
+      <div class="dp-card__body">
+        {% if vs.status == "completed" %}
+          <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+            <div>
+              <div class="dp-detail-label">Docket Number</div>
+              <div class="dp-detail-value dp-detail-value--mono">{{ vs.docket_number|default:"N/A" }}</div>
+            </div>
+            {% if vs.get_tracking_url %}
+              <a href="{{ vs.get_tracking_url }}" target="_blank" class="dp-btn-track">↗ Track Vendor Shipment</a>
+            {% endif %}
+          </div>
+        {% else %}
+          <form method="post" action="{% url 'vendor_docket_submit' vs.id %}" enctype="multipart/form-data" class="dp-form">
+            {% csrf_token %}
+            <div class="dp-field">
+              <label class="dp-label">Docket Number ({{ vs.vendor.name }}) <span>*</span></label>
+              <input type="text" name="docket_number" class="dp-input dp-input--mono" value="{{ vs.docket_number|default:'' }}" placeholder="Enter vendor docket / LR number" required>
+            </div>
+            <div class="dp-field">
+              <label class="dp-label">Tracking Link (Optional override)</label>
+              <input type="url" name="tracking_url" class="dp-input" value="{{ vs.tracking_url_override|default:'' }}" placeholder="https://carrier.com/track/...">
+            </div>
+            <div class="dp-field">
+              <label class="dp-label">Docket Photo (Optional)</label>
+              <input type="file" name="docket_photos" accept="image/*" multiple class="dp-input dp-file-input">
+            </div>
+            <div class="dp-form-actions">
+              <button type="submit" class="dp-btn dp-btn--success">
+                ✅ Save Docket &amp; Complete {{ vs.vendor.name }}
+              </button>
+            </div>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  {% endif %}
+
   <!-- STAGE 2: WAREHOUSE PACKING -->
-  {% if dispatch.status == "waiting_for_packing" and is_warehouse %}
+  {% if warehouse_action_status == "waiting_for_packing" and is_warehouse %}
     <div class="dp-card dp-card--info">
         <div class="dp-card__header">
             <div class="dp-card__header-icon dp-card__header-icon--cyan">📦</div>
@@ -744,11 +901,12 @@
                   action="{% url 'warehouse_submit_packing' dispatch.id %}">
                 {% csrf_token %}
                 <div class="dp-form">
-                    <!-- PHOTO UPLOAD -->
+                    <!-- PHOTO UPLOAD (DIRECT CAMERA ON MOBILE) -->
                     <div class="dp-field">
                         <label class="dp-label">
                             Packing Photos <span>*</span>
                         </label>
+                        <!-- Hidden submission container holding all captured photos -->
                         <input
                             type="file"
                             id="packingPhotos"
@@ -757,16 +915,27 @@
                             accept="image/*"
                             style="display: none;"
                         >
+                        <!-- Single-shot camera input (no 'multiple' so Android/iOS open rear camera directly, not gallery) -->
+                        <input
+                            type="file"
+                            id="packingCameraInput"
+                            accept="image/*"
+                            capture="environment"
+                            style="display: none;"
+                        >
                         <button
                             type="button"
                             class="dp-btn dp-btn--primary"
-                            onclick="document.getElementById('packingPhotos').click();"
+                            onclick="document.getElementById('packingCameraInput').click();"
                         >
-                            📷 Upload Photos
+                            📷 Take Photo (Camera)
                         </button>
+                        <div style="font-size:11.5px; color:#64748b; margin-top:4px;">
+                            Tap again to capture multiple photos before submitting.
+                        </div>
                         <div id="selectedPhotos"
-                             style="margin-top:10px; font-size:13px; color:#4A6080;">
-                            No photos selected
+                             style="margin-top:8px; font-size:13px; color:#4A6080;">
+                            No photos captured
                         </div>
                         <div id="photoPreview"
                              style="
@@ -777,10 +946,24 @@
                              ">
                         </div>
                     </div>
+                    <!-- WEIGHT (KG) -->
+                    <div class="dp-field">
+                        <label class="dp-label">
+                            Weight (kg)
+                        </label>
+                        <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            name="weight_kg"
+                            class="dp-input dp-input--mono"
+                            placeholder="e.g. 4.50"
+                        >
+                    </div>
                     <!-- REMARK -->
                     <div class="dp-field">
                         <label class="dp-label">
-                            Weight Add /Remarks
+                            Packing Remarks
                         </label>
                         <textarea
                             name="remark"
@@ -805,7 +988,7 @@
   {% endif %}
 
   <!-- STAGE 3: PACKED AWAITING APPROVAL (ACCOUNTS REVIEW) -->
-  {% if dispatch.status == "packed_awaiting_approval" and is_accountant %}
+  {% if warehouse_action_status == "packed_awaiting_approval" and is_accountant %}
   <div class="dp-card dp-card--warning">
     <div class="dp-card__header">
       <div class="dp-card__header-icon dp-card__header-icon--yellow">🔍</div>
@@ -846,7 +1029,7 @@
   {% endif %}
 
   <!-- STAGE 4: PACKING APPROVED (WAREHOUSE DOCKET SUBMISSION) -->
-  {% if dispatch.status == "packing_approved" and is_warehouse %}
+  {% if warehouse_action_status == "packing_approved" and is_warehouse %}
   <div class="dp-card dp-card--success">
       <div class="dp-card__header">
           <div class="dp-card__header-icon dp-card__header-icon--green">
@@ -885,32 +1068,45 @@
                   >
               </div>
 
-              <!-- Docket Photo -->
+              <!-- Docket Photo (DIRECT CAMERA ON MOBILE) -->
               <div class="dp-field">
                   <label class="dp-label">
                       Docket Photo <span>*</span>
                   </label>
+                  <!-- Hidden submission container holding all captured docket photos -->
                   <input
                       type="file"
                       id="docketPhotos"
                       name="docket_photos"
                       multiple
                       accept="image/*"
-                      required
                       class="dp-hidden-file-input"
                   >
-                  <label
-                      for="docketPhotos"
-                      class="dp-upload-btn"
+                  <!-- Single-shot camera input (no 'multiple' so mobile opens rear camera directly) -->
+                  <input
+                      type="file"
+                      id="docketCameraInput"
+                      accept="image/*"
+                      capture="environment"
+                      class="dp-hidden-file-input"
                   >
-                      📷 Upload Docket Photo
-                  </label>
+                  <button
+                      type="button"
+                      class="dp-upload-btn"
+                      style="border:none;"
+                      onclick="document.getElementById('docketCameraInput').click();"
+                  >
+                      📷 Take Docket Photo (Camera)
+                  </button>
+                  <div style="font-size:11.5px; color:#64748b; margin-top:4px;">
+                      Tap again if you need to add more than one docket photo.
+                  </div>
 
                   <div
                       id="selectedDocketPhotos"
                       class="dp-selected-photos"
                   >
-                      No docket photos selected
+                      No docket photos captured
                   </div>
 
                   <div
@@ -933,7 +1129,7 @@
   {% endif %}
 
   <!-- STAGE 5: DISPATCHED BY WAREHOUSE (FINAL ACCOUNTS VERIFICATION) -->
-  {% if dispatch.status == "dispatched_by_warehouse" and is_accountant %}
+  {% if warehouse_action_status == "dispatched_by_warehouse" and is_accountant %}
   <div class="dp-card dp-card--success">
     <div class="dp-card__header">
       <div class="dp-card__header-icon dp-card__header-icon--green">✔</div>
@@ -1044,9 +1240,9 @@
           <div class="dp-detail-label" style="margin-bottom:4px;">Docket Number</div>
           <span class="dp-detail-value dp-detail-value--mono">{{ warehouse_dispatch.docket_number }}</span>
         </div>
-        {% if dispatch.shipment_method %}
+        {% if primary_tracking_url %}
         <a
-          href="{{ dispatch.shipment_method.tracking_url }}{{ warehouse_dispatch.docket_number }}"
+          href="{{ primary_tracking_url }}"
           target="_blank"
           class="dp-btn dp-btn--outline"
           style="margin-top:auto;"
@@ -1069,6 +1265,40 @@
       {% endif %}
 
 
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── ADMIN FORCE COMPLETE OVERRIDE (ANYTIME) ───────────── -->
+  {% if is_admin_override and dispatch.status != "completed" %}
+  <div class="dp-card dp-card--danger" style="border-style: dashed; border-width: 1.5px;">
+    <div class="dp-card__header">
+      <div class="dp-card__header-icon dp-card__header-icon--red">⚡</div>
+      <div>
+        <div class="dp-card__title">Admin Override — Complete Anytime</div>
+        <div class="dp-card__subtitle">Bypass remaining steps and mark this dispatch Partially or Fully Completed (logged in audit history).</div>
+      </div>
+    </div>
+    <div class="dp-card__body">
+      <form method="post" action="{% url 'complete_dispatch' dispatch.id %}" class="dp-form"
+            onsubmit="return confirm('Apply Admin Complete override to PI #{{ dispatch.invoice.id }}?');">
+        {% csrf_token %}
+        <div style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; cursor:pointer;">
+            <input type="radio" name="complete_mode" value="full" checked> Full Complete (closes all shipments)
+          </label>
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:600; cursor:pointer;">
+            <input type="radio" name="complete_mode" value="partial"> Mark Partially Dispatched
+          </label>
+        </div>
+        <div class="dp-field">
+          <label class="dp-label">Override Reason (optional)</label>
+          <input type="text" name="force_reason" class="dp-input" placeholder="e.g. Direct handover / confirmed offline with vendor">
+        </div>
+        <div class="dp-form-actions">
+          <button type="submit" class="dp-btn dp-btn--danger">⚡ Admin Complete Now</button>
+        </div>
+      </form>
     </div>
   </div>
   {% endif %}
@@ -1263,125 +1493,143 @@
 
 <script>
 document.addEventListener("DOMContentLoaded", function () {
+    /**
+     * Connects a single-shot direct-camera input (accept="image/*" capture="environment")
+     * to a multi-file form input via DataTransfer so mobile browsers open the REAR CAMERA
+     * directly (never the gallery), while still allowing multiple photos with previews + delete.
+     */
+    function setupDirectCameraUploader(config) {
+        const cameraInput = document.getElementById(config.cameraInputId);
+        const targetInput = document.getElementById(config.targetInputId);
+        const statusEl = document.getElementById(config.statusId);
+        const previewEl = document.getElementById(config.previewId);
+        const submitBtn = config.submitBtnId ? document.getElementById(config.submitBtnId) : null;
 
-    // PACKING PHOTO PREVIEW
-    const packingInput = document.getElementById("packingPhotos");
-    const selectedPackingPhotos = document.getElementById("selectedPhotos");
-    const packingPreview = document.getElementById("photoPreview");
-    const submitPackingBtn = document.getElementById("submitPackingBtn");
+        if (!cameraInput || !targetInput || !statusEl || !previewEl) return;
 
-    if (packingInput && selectedPackingPhotos && packingPreview) {
-        packingInput.addEventListener("change", function () {
-            packingPreview.innerHTML = "";
-            selectedPackingPhotos.style.color = "#4A6080";
+        const dt = new DataTransfer();
 
-            if (!this.files || this.files.length === 0) {
-                selectedPackingPhotos.textContent = "No photos selected";
+        function syncAndRender() {
+            targetInput.files = dt.files;
+            previewEl.innerHTML = "";
+            statusEl.style.color = "#4A6080";
+
+            if (dt.files.length === 0) {
+                statusEl.textContent = config.emptyText;
                 return;
             }
 
-            selectedPackingPhotos.textContent = this.files.length + " photo(s) selected";
+            statusEl.textContent = dt.files.length + " " + config.countLabel;
 
-            Array.from(this.files).forEach(function (file) {
-                if (!file.type.startsWith("image/")) return;
-
-                const reader = new FileReader();
-                reader.onload = function (event) {
-                    const img = document.createElement("img");
-                    img.src = event.target.result;
-                    img.alt = "Packing photo preview";
-                    img.style.width = "90px";
-                    img.style.height = "90px";
-                    img.style.objectFit = "cover";
-                    img.style.borderRadius = "8px";
-                    img.style.border = "1px solid #D4DFE9";
-                    packingPreview.appendChild(img);
-                };
-                reader.readAsDataURL(file);
-            });
-        });
-
-        const packingForm = submitPackingBtn ? submitPackingBtn.closest("form") : null;
-        if (packingForm) {
-            packingForm.addEventListener("submit", function (event) {
-                if (!packingInput.files || packingInput.files.length === 0) {
-                    event.preventDefault();
-                    selectedPackingPhotos.textContent = "⚠️ Please select at least one packing photo.";
-                    selectedPackingPhotos.style.color = "#C0392B";
-                    return;
-                }
-
-                submitPackingBtn.disabled = true;
-                submitPackingBtn.innerHTML = "⏳ Submitting...";
-                submitPackingBtn.style.opacity = "0.7";
-                submitPackingBtn.style.cursor = "not-allowed";
-            });
-        }
-    }
-
-    // DOCKET PHOTO PREVIEW
-    const docketInput = document.getElementById("docketPhotos");
-    const selectedDocketPhotos = document.getElementById("selectedDocketPhotos");
-    const docketPreview = document.getElementById("docketPhotoPreview");
-
-    if (docketInput && selectedDocketPhotos && docketPreview) {
-        docketInput.addEventListener("change", function () {
-            docketPreview.innerHTML = "";
-            selectedDocketPhotos.style.color = "#6c757d";
-
-            if (!this.files || this.files.length === 0) {
-                selectedDocketPhotos.textContent = "No docket photos selected";
-                return;
-            }
-
-            selectedDocketPhotos.textContent = this.files.length + " docket photo(s) selected";
-
-            Array.from(this.files).forEach(function (file) {
+            Array.from(dt.files).forEach(function (file, index) {
                 if (!file.type.startsWith("image/")) return;
 
                 const reader = new FileReader();
                 reader.onload = function (event) {
                     const wrapper = document.createElement("div");
-                    wrapper.style.display = "flex";
-                    wrapper.style.flexDirection = "column";
-                    wrapper.style.gap = "5px";
-                    wrapper.style.width = "100px";
+                    wrapper.style.position = "relative";
+                    wrapper.style.display = "inline-block";
 
                     const img = document.createElement("img");
                     img.src = event.target.result;
-                    img.alt = "Docket photo preview";
-                    img.style.width = "90px";
-                    img.style.height = "90px";
+                    img.alt = "Captured photo";
+                    img.style.width = "92px";
+                    img.style.height = "92px";
                     img.style.objectFit = "cover";
                     img.style.borderRadius = "8px";
                     img.style.border = "1px solid #D4DFE9";
+                    img.style.display = "block";
 
-                    const name = document.createElement("div");
-                    name.textContent = file.name;
-                    name.style.fontSize = "11px";
-                    name.style.color = "#4A6080";
-                    name.style.wordBreak = "break-word";
+                    const removeBtn = document.createElement("button");
+                    removeBtn.type = "button";
+                    removeBtn.textContent = "×";
+                    removeBtn.title = "Remove photo";
+                    removeBtn.style.position = "absolute";
+                    removeBtn.style.top = "-6px";
+                    removeBtn.style.right = "-6px";
+                    removeBtn.style.width = "22px";
+                    removeBtn.style.height = "22px";
+                    removeBtn.style.borderRadius = "50%";
+                    removeBtn.style.border = "none";
+                    removeBtn.style.background = "#C0392B";
+                    removeBtn.style.color = "#fff";
+                    removeBtn.style.fontWeight = "700";
+                    removeBtn.style.fontSize = "14px";
+                    removeBtn.style.lineHeight = "20px";
+                    removeBtn.style.cursor = "pointer";
+                    removeBtn.style.padding = "0";
+                    removeBtn.addEventListener("click", function () {
+                        const next = new DataTransfer();
+                        Array.from(dt.files).forEach(function (f, i) {
+                            if (i !== index) next.items.add(f);
+                        });
+                        dt.items.clear();
+                        Array.from(next.files).forEach(function (f) {
+                            dt.items.add(f);
+                        });
+                        syncAndRender();
+                    });
 
                     wrapper.appendChild(img);
-                    wrapper.appendChild(name);
-                    docketPreview.appendChild(wrapper);
+                    wrapper.appendChild(removeBtn);
+                    previewEl.appendChild(wrapper);
                 };
                 reader.readAsDataURL(file);
             });
+        }
+
+        cameraInput.addEventListener("change", function () {
+            if (this.files && this.files.length > 0) {
+                Array.from(this.files).forEach(function (file) {
+                    dt.items.add(file);
+                });
+                syncAndRender();
+            }
+            // Reset so taking another photo always triggers change event
+            this.value = "";
         });
 
-        const docketForm = docketInput.closest("form");
-        if (docketForm) {
-            docketForm.addEventListener("submit", function (event) {
-                if (!docketInput.files || docketInput.files.length === 0) {
+        const form = targetInput.closest("form");
+        if (form) {
+            form.addEventListener("submit", function (event) {
+                targetInput.files = dt.files;
+                if (!targetInput.files || targetInput.files.length === 0) {
                     event.preventDefault();
-                    selectedDocketPhotos.textContent = "⚠️ Please select at least one docket photo.";
-                    selectedDocketPhotos.style.color = "#C0392B";
+                    statusEl.textContent = config.requiredText;
+                    statusEl.style.color = "#C0392B";
                     return;
+                }
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.innerHTML = "⏳ Submitting...";
+                    submitBtn.style.opacity = "0.7";
+                    submitBtn.style.cursor = "not-allowed";
                 }
             });
         }
     }
+
+    setupDirectCameraUploader({
+        cameraInputId: "packingCameraInput",
+        targetInputId: "packingPhotos",
+        statusId: "selectedPhotos",
+        previewId: "photoPreview",
+        submitBtnId: "submitPackingBtn",
+        emptyText: "No photos captured",
+        countLabel: "photo(s) captured",
+        requiredText: "⚠️ Please capture at least one packing photo.",
+    });
+
+    setupDirectCameraUploader({
+        cameraInputId: "docketCameraInput",
+        targetInputId: "docketPhotos",
+        statusId: "selectedDocketPhotos",
+        previewId: "docketPhotoPreview",
+        submitBtnId: null,
+        emptyText: "No docket photos captured",
+        countLabel: "docket photo(s) captured",
+        requiredText: "⚠️ Please capture at least one docket photo.",
+    });
 });
 </script>
 {% endblock %}

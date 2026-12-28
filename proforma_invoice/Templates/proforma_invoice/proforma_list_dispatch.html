@@ -204,6 +204,27 @@
 
                 <input type="date" name="f_date" value="{{ request.GET.f_date }}">
 
+                <select name="f_source">
+                    <option value="">Source / Vendor (All)</option>
+                    <option value="warehouse" {% if request.GET.f_source == "warehouse" %}selected{% endif %}>Our Warehouse</option>
+                    {% for v in vendors %}
+                        {% with vid=v.id|stringformat:"s" %}
+                        {% with optval="vendor:"|add:vid %}
+                        <option value="{{ optval }}" {% if request.GET.f_source == optval %}selected{% endif %}>
+                            Vendor: {{ v.name }}
+                        </option>
+                        {% endwith %}
+                        {% endwith %}
+                    {% endfor %}
+                </select>
+
+                <select name="f_completion">
+                    <option value="">Completion (All)</option>
+                    <option value="pending" {% if request.GET.f_completion == "pending" %}selected{% endif %}>Pending / In Progress</option>
+                    <option value="partially_dispatched" {% if request.GET.f_completion == "partially_dispatched" %}selected{% endif %}>Partially Dispatched</option>
+                    <option value="dispatched" {% if request.GET.f_completion == "dispatched" %}selected{% endif %}>Fully Dispatched</option>
+                </select>
+
                 <select name="sort_by">
                     <option value="">Sort: Newest First</option>
                     <option value="date_asc" {% if request.GET.sort_by == "date_asc" %}selected{% endif %}>Sort: Oldest First</option>
@@ -238,6 +259,15 @@
                         <td>
                             <strong style="color: #0f172a;">#{{ inv.id }}</strong><br>
                             <span style="color: #64748b; font-size: 0.75rem;">{{ inv.customer.name }}</span>
+                            {% if inv.dispatch_request and inv.dispatch_request.shipments.all %}
+                                <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px;">
+                                    {% for s in inv.dispatch_request.shipments.all %}
+                                        <span style="font-size:10px; font-weight:600; padding:1px 7px; border-radius:999px; {% if s.source_type == 'vendor' %}background:#fef3c7;color:#92400e;border:1px solid #fde68a;{% else %}background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;{% endif %}">
+                                            {{ s.source_label }}
+                                        </span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
                         </td>
                         <td>{{ inv.created_by }}</td>
                         <td><strong style="color: #0f172a;">₹{{ inv.calculate_final_total|floatformat:2 }}</strong></td>
@@ -246,7 +276,9 @@
                         <!-- Status Badge -->
                         <td>
                             {% if inv.dispatch_status == 'dispatched' %}
-                                <span class="status-pill status-dispatched">✔ Dispatched</span>
+                                <span class="status-pill status-dispatched">✔ Full Complete</span>
+                            {% elif inv.dispatch_status == 'partially_dispatched' %}
+                                <span class="status-pill status-pending">◐ Partial Dispatch</span>
                             {% elif inv.dispatch_status == 'initiated' %}
                                 <span class="status-pill status-initiated">⚡ Initiated</span>
                             {% elif inv.dispatch_status == 'requested' %}

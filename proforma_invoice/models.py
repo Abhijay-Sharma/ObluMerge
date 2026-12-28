@@ -1454,7 +1454,6 @@ class DocumentEditLog(models.Model):
         return f"{doc} - {self.action} by {self.user.username}"
 
 
-
 class ShipmentMethod(models.Model):
 
     name = models.CharField(max_length=100)
@@ -1463,6 +1462,19 @@ class ShipmentMethod(models.Model):
 
     is_active = models.BooleanField(default=True)
 
+    def __str__(self):
+        return self.name
+
+class Vendor(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    email = models.EmailField(blank=True, null=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
 
 
 class DispatchRequest(models.Model):
@@ -1471,6 +1483,9 @@ class DispatchRequest(models.Model):
 
         # Salesperson created dispatch request
         ("requested", "Requested"),
+
+        # Accounts initiated dispatch request
+        ("initiated", "Initiated"),
 
         # Accounts entered invoice number, shipment method
         # and notified warehouse
@@ -1484,8 +1499,14 @@ class DispatchRequest(models.Model):
         # warehouse can now dispatch
         ("packing_approved", "Packing Approved"),
 
+        # Vendor shipment created, waiting for docket number
+        ("waiting_for_vendor_docket", "Waiting For Vendor Docket"),
+
         # Warehouse dispatched goods and entered docket no.
         ("dispatched_by_warehouse", "Dispatched By Warehouse"),
+
+        # Some shipments completed while others are still in progress
+        ("partially_dispatched", "Partially Dispatched"),
 
         # Accounts performed final verification
         ("completed", "Completed"),
@@ -1520,6 +1541,13 @@ class DispatchRequest(models.Model):
         default="requested"
     )
 
+    email_thread_id = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        help_text="Real SMTP/AWS SES Message-ID used to keep all dispatch emails in one thread."
+    )
+
     requested_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -1529,6 +1557,157 @@ class DispatchRequest(models.Model):
     created_at = models.DateTimeField(
         auto_now_add=True
     )
+
+    def get_source_labels(self):
+        """Returns ordered unique source labels (e.g. ['Our Warehouse', 'Hydrotech'])."""
+        labels = []
+        seen = set()
+        for shipment in self.shipments.all():
+            label = shipment.source_label
+            if label not in seen:
+                seen.add(label)
+                labels.append(label)
+        return labels
+
+    def get_shipment_progress(self):
+        """Returns dict with total/completed counts and summary mode."""
+        shipments = [s for s in self.shipments.all() if s.status != "cancelled"]
+        total = len(shipments)
+        completed = sum(1 for s in shipments if s.status == "completed")
+        if total == 0:
+            return {"total": 0, "completed": 0, "state": "none"}
+        if completed == total:
+            return {"total": total, "completed": completed, "state": "full"}
+        if completed > 0:
+            return {"total": total, "completed": completed, "state": "partial"}
+        return {"total": total, "completed": completed, "state": "pending"}
+
+    def get_primary_tracking_url(self):
+        """Unified tracking URL helper (checks shipments first, then legacy WarehouseDispatch)."""
+        for shipment in self.shipments.all():
+            url = shipment.get_tracking_url()
+            if url:
+                return url
+        wd = getattr(self, "warehousedispatch", None)
+        if wd and wd.docket_number and self.shipment_method and self.shipment_method.tracking_url:
+            base = self.shipment_method.tracking_url.strip()
+            if "{docket}" in base:
+                return base.replace("{docket}", wd.docket_number)
+            return f"{base}{wd.docket_number}"
+        return ""
+
+    def __str__(self):
+        inv_id = self.invoice_id if hasattr(self, 'invoice_id') else self.id
+        return f"Dispatch #{self.id} (PI #{inv_id}) - {self.get_status_display()}"
+
+
+class DispatchShipment(models.Model):
+    SOURCE_CHOICES = [
+        ("warehouse", "Our Warehouse"),
+        ("vendor", "3rd-Party Vendor"),
+    ]
+    STATUS_CHOICES = [
+        ("pending", "Pending"),
+        ("waiting_for_packing", "Waiting For Packing"),
+        ("packed_awaiting_approval", "Packed - Awaiting Approval"),
+        ("packing_approved", "Packing Approved"),
+        ("waiting_for_vendor_docket", "Waiting For Vendor Docket"),
+        ("dispatched_by_warehouse", "Dispatched By Warehouse"),
+        ("completed", "Completed"),
+        ("cancelled", "Cancelled"),
+    ]
+
+    dispatch_request = models.ForeignKey(
+        DispatchRequest,
+        related_name="shipments",
+        on_delete=models.CASCADE,
+    )
+    source_type = models.CharField(
+        max_length=20,
+        choices=SOURCE_CHOICES,
+        default="warehouse",
+    )
+    vendor = models.ForeignKey(
+        Vendor,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="shipments",
+    )
+    invoice_number = models.CharField(max_length=100, blank=True, null=True)
+    shipment_method = models.ForeignKey(
+        ShipmentMethod,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+    )
+    weight_kg = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    docket_number = models.CharField(max_length=100, blank=True, null=True)
+    tracking_url_override = models.URLField(blank=True, null=True)
+    status = models.CharField(max_length=50, choices=STATUS_CHOICES, default="pending")
+    dispatched_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    @property
+    def source_label(self):
+        if self.source_type == "vendor" and self.vendor:
+            return self.vendor.name
+        return "Our Warehouse"
+
+    def get_tracking_url(self):
+        if self.tracking_url_override:
+            return self.tracking_url_override
+        if self.shipment_method and self.shipment_method.tracking_url and self.docket_number:
+            base = self.shipment_method.tracking_url.strip()
+            if "{docket}" in base:
+                return base.replace("{docket}", self.docket_number)
+            return f"{base}{self.docket_number}"
+        return ""
+
+    def __str__(self):
+        return f"Shipment #{self.id} ({self.source_label}) - PI #{self.dispatch_request.invoice_id}"
+
+
+class DispatchLineItem(models.Model):
+    dispatch_request = models.ForeignKey(
+        DispatchRequest,
+        related_name="line_items",
+        on_delete=models.CASCADE,
+    )
+    invoice_item = models.ForeignKey(
+        ProformaInvoiceItem,
+        on_delete=models.CASCADE,
+    )
+    shipment = models.ForeignKey(
+        DispatchShipment,
+        related_name="items",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    source_type = models.CharField(
+        max_length=20,
+        choices=DispatchShipment.SOURCE_CHOICES,
+        default="warehouse",
+    )
+    vendor = models.ForeignKey(
+        Vendor,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+    )
+
+    class Meta:
+        unique_together = ("dispatch_request", "invoice_item")
+        ordering = ["id"]
+
+    def __str__(self):
+        target = self.vendor.name if (self.source_type == "vendor" and self.vendor) else "Our Warehouse"
+        return f"{self.invoice_item.product.name} → {target}"
 
 def dispatch_upload_path(instance, filename):
 
@@ -1549,6 +1728,14 @@ class DispatchPhoto(models.Model):
         on_delete=models.CASCADE
     )
 
+    shipment = models.ForeignKey(
+        DispatchShipment,
+        related_name="packing_photos",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+
     image = models.ImageField(
         upload_to=dispatch_upload_path
     )
@@ -1562,6 +1749,9 @@ class DispatchPhoto(models.Model):
     uploaded_at = models.DateTimeField(
         auto_now_add=True
     )
+
+    def __str__(self):
+        return f"Packing Photo #{self.id} for Dispatch #{self.dispatch_request_id}"
 
 class WarehouseDispatch(models.Model):
 
@@ -1604,6 +1794,13 @@ class DocketPhoto(models.Model):
         related_name="photos",
         on_delete=models.CASCADE
     )
+    shipment = models.ForeignKey(
+        DispatchShipment,
+        related_name="docket_photos",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
     image = models.ImageField(upload_to=docket_upload_path)
     uploaded_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -1639,7 +1836,6 @@ class DispatchRemark(models.Model):
         username = self.user.username if self.user else "System"
         msg_preview = (self.message[:30] + "...") if len(self.message) > 30 else self.message
         return f"Remark by {username} on Dispatch #{self.dispatch_request_id}: \"{msg_preview}\""
-
 
     class Meta:
         ordering = ["created_at"]
@@ -1706,9 +1902,9 @@ def dispatch_invoice_upload_path(instance, filename):
 
 class DispatchInvoice(models.Model):
 
-    dispatch_request = models.ForeignKey(
+    dispatch_request = models.ForeignKey( #foreign key )
         DispatchRequest,
-        related_name="invoice_files",
+        related_name="invoice_files",  #  Plural related_name
         on_delete=models.CASCADE
     )
 
@@ -1725,6 +1921,6 @@ class DispatchInvoice(models.Model):
     uploaded_at = models.DateTimeField(
         auto_now_add=True
     )
-
     def __str__(self):
-        return f"Invoice for Dispatch #{self.dispatch_request_id}"
+        file_name = self.pdf.name.split("/")[-1] if self.pdf else "No File"
+        return f"Invoice PDF for Dispatch #{self.dispatch_request_id} ({file_name})"
