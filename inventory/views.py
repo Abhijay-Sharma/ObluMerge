@@ -59,6 +59,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 
 from .models import InventoryItem
 from tally_voucher.models import VoucherStockItem
+from django.db.models import Q, ProtectedError
 logger = logging.getLogger(__name__)
 
 
@@ -3978,6 +3979,36 @@ class PurchaseOrderStageListView(RBACViewMixin, ListView):
     template_name = "inventory/purchase_orders/stage_list.html"
     context_object_name = "stages"
 
+    def get_queryset(self):
+        stages = list(super().get_queryset())
+        pattern = re.compile(r"^([A-Za-z]+)\s+S(\d+)\b", re.IGNORECASE)
+
+        def sort_key(stage):
+            match = pattern.match(stage.name.strip())
+            if match:
+                vendor = match.group(1).upper()
+                stage_num = int(match.group(2))  # keeps S2 before S10
+                return (0, vendor, stage_num, stage.sort_order, stage.name.lower())
+            # Other stages like "end stage", "test stage start", "Step 1 ..."
+            return (1, "", stage.sort_order, 0, stage.name.lower())
+
+        return sorted(stages, key=sort_key)
+
+class PurchaseOrderStageDeleteView(RBACViewMixin, View):
+    rbac_permission = "inventory.po_manage"
+
+    def post(self, request, pk, *args, **kwargs):
+        stage = get_object_or_404(PurchaseOrderStage, pk=pk)
+        stage_name = stage.name
+        try:
+            stage.delete()
+            messages.success(request, f'Stage "{stage_name}" deleted successfully.')
+        except ProtectedError:
+            messages.error(
+                request,
+                f'Cannot delete "{stage_name}" because it is used in existing purchase order stage logs. Mark it inactive instead.'
+            )
+        return redirect("po_stage_list")
 
 class PurchaseOrderStageCreateView(RBACViewMixin, CreateView):
     rbac_permission = "inventory.po_manage"

@@ -76,5 +76,6 @@ urlpatterns = [
             YearOnYearSalesComparisonView.as_view(),
             name="year_on_year_sales",
         ),
+    path("purchase-orders/stages/<int:pk>/delete/", views.PurchaseOrderStageDeleteView.as_view(), name="po_stage_delete"),
 
 ]
