@@ -946,19 +946,26 @@
                              ">
                         </div>
                     </div>
-                    <!-- WEIGHT (KG) -->
+                    <!-- WEIGHT (KG / G) -->
                     <div class="dp-field">
                         <label class="dp-label">
-                            Weight (kg)
+                            Weight
                         </label>
-                        <input
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            name="weight_kg"
-                            class="dp-input dp-input--mono"
-                            placeholder="e.g. 4.50"
-                        >
+                        <div style="display:flex; gap:8px; align-items:center;">
+                            <input
+                                type="number"
+                                step="any"
+                                min="0"
+                                name="weight_kg"
+                                class="dp-input dp-input--mono"
+                                placeholder="e.g. 4.5 or 500"
+                                style="flex:1;"
+                            >
+                            <select name="weight_unit" class="dp-select" style="width:115px;">
+                                <option value="kg">kg</option>
+                                <option value="g">g (grams)</option>
+                            </select>
+                        </div>
                     </div>
                     <!-- REMARK -->
                     <div class="dp-field">
@@ -1068,12 +1075,12 @@
                   >
               </div>
 
-              <!-- Docket Photo (DIRECT CAMERA ON MOBILE) -->
+              <!-- Docket Photo (CAMERA + GALLERY) -->
               <div class="dp-field">
                   <label class="dp-label">
                       Docket Photo <span>*</span>
                   </label>
-                  <!-- Hidden submission container holding all captured docket photos -->
+                  <!-- Hidden submission container holding all camera + gallery docket photos -->
                   <input
                       type="file"
                       id="docketPhotos"
@@ -1082,7 +1089,7 @@
                       accept="image/*"
                       class="dp-hidden-file-input"
                   >
-                  <!-- Single-shot camera input (no 'multiple' so mobile opens rear camera directly) -->
+                  <!-- 1. Direct rear camera input (no 'multiple' so mobile opens rear camera directly) -->
                   <input
                       type="file"
                       id="docketCameraInput"
@@ -1090,23 +1097,41 @@
                       capture="environment"
                       class="dp-hidden-file-input"
                   >
-                  <button
-                      type="button"
-                      class="dp-upload-btn"
-                      style="border:none;"
-                      onclick="document.getElementById('docketCameraInput').click();"
+                  <!-- 2. Gallery input (no 'capture' so mobile opens gallery / file picker) -->
+                  <input
+                      type="file"
+                      id="docketGalleryInput"
+                      accept="image/*"
+                      multiple
+                      class="dp-hidden-file-input"
                   >
-                      📷 Take Docket Photo (Camera)
-                  </button>
+                  <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                      <button
+                          type="button"
+                          class="dp-upload-btn"
+                          style="border:none; flex:1; min-width:170px;"
+                          onclick="document.getElementById('docketCameraInput').click();"
+                      >
+                          📷 Take Photo (Camera)
+                      </button>
+                      <button
+                          type="button"
+                          class="dp-btn dp-btn--outline"
+                          style="flex:1; min-width:170px; justify-content:center; padding:12px 18px; border-radius:10px;"
+                          onclick="document.getElementById('docketGalleryInput').click();"
+                      >
+                          🖼️ Choose from Gallery
+                      </button>
+                  </div>
                   <div style="font-size:11.5px; color:#64748b; margin-top:4px;">
-                      Tap again if you need to add more than one docket photo.
+                      You can add multiple photos using Camera, Gallery, or both.
                   </div>
 
                   <div
                       id="selectedDocketPhotos"
                       class="dp-selected-photos"
                   >
-                      No docket photos captured
+                      No docket photos selected
                   </div>
 
                   <div
@@ -1589,6 +1614,22 @@ document.addEventListener("DOMContentLoaded", function () {
             this.value = "";
         });
 
+        // Optional Gallery input (merges into the same DataTransfer list)
+        if (config.galleryInputId) {
+            const galleryInput = document.getElementById(config.galleryInputId);
+            if (galleryInput) {
+                galleryInput.addEventListener("change", function () {
+                    if (this.files && this.files.length > 0) {
+                        Array.from(this.files).forEach(function (file) {
+                            dt.items.add(file);
+                        });
+                        syncAndRender();
+                    }
+                    this.value = "";
+                });
+            }
+        }
+
         const form = targetInput.closest("form");
         if (form) {
             form.addEventListener("submit", function (event) {
@@ -1622,13 +1663,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
     setupDirectCameraUploader({
         cameraInputId: "docketCameraInput",
+        galleryInputId: "docketGalleryInput",
         targetInputId: "docketPhotos",
         statusId: "selectedDocketPhotos",
         previewId: "docketPhotoPreview",
         submitBtnId: null,
-        emptyText: "No docket photos captured",
-        countLabel: "docket photo(s) captured",
-        requiredText: "⚠️ Please capture at least one docket photo.",
+        emptyText: "No docket photos selected",
+        countLabel: "docket photo(s) added",
+        requiredText: "⚠️ Please add at least one docket photo.",
     });
 });
 </script>

@@ -75,9 +75,9 @@ DISABLED_PROFORMA_PRODUCT_IDS = [
 3308,3309,3310,3311,3312,3313,3314,3315,3316,3317,
 2712, 2796, 2810, 2833, 2901, 2908, 2950, 3000,
 3001, 3035, 3065, 3066, 3070, 3094, 3099, 3102,
-3154, 3157, 3167, 3168, 3171, 3182, 3221, 3233, 3254,
+3154, 3157, 3167, 3168, 3171, 3221, 3233, 3254,
 3259, 3261, 3265, 3274, 3275, 3281, 3302, 3303, 3304, 3319,
-3182,2997,
+2997,
 
 ]
 
@@ -6562,17 +6562,27 @@ class WarehousePackingSubmitView(RBACViewMixin, View):
 
         remark = request.POST.get("remark", "").strip()
         weight_raw = request.POST.get("weight_kg", "").strip()
+        weight_unit = request.POST.get("weight_unit", "kg").strip().lower()
         photos = request.FILES.getlist("photos")
 
         if not photos:
             messages.error(request, "Please upload packing photos.")
             return redirect("dispatch_detail", pk=dispatch.id)
 
-        if wh_shipment and weight_raw:
+        weight_display = ""
+        if weight_raw:
             try:
-                wh_shipment.weight_kg = Decimal(weight_raw)
+                val = Decimal(weight_raw)
+                if weight_unit == "g":
+                    kg_val = (val / Decimal("1000")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    weight_display = f"{weight_raw} g ({kg_val} kg)"
+                else:
+                    kg_val = val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    weight_display = f"{weight_raw} kg"
+                if wh_shipment:
+                    wh_shipment.weight_kg = kg_val
             except Exception:
-                pass
+                weight_display = f"{weight_raw} {weight_unit}"
 
         for photo in photos:
             DispatchPhoto.objects.create(
@@ -6582,10 +6592,10 @@ class WarehousePackingSubmitView(RBACViewMixin, View):
                 uploaded_by=request.user,
             )
 
-        if weight_raw and remark:
-            remark = f"Weight: {weight_raw} kg | {remark}"
-        elif weight_raw:
-            remark = f"Weight: {weight_raw} kg"
+        if weight_display and remark:
+            remark = f"Weight: {weight_display} | {remark}"
+        elif weight_display:
+            remark = f"Weight: {weight_display}"
 
         if remark:
             DispatchRemark.objects.create(
@@ -6614,8 +6624,10 @@ class WarehousePackingSubmitView(RBACViewMixin, View):
             cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
             if request.user.email and request.user.email not in cc_emails:
                 cc_emails.append(request.user.email)
-            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
-            weight_line = f"\nWeight: {weight_raw} kg" if weight_raw else ""
+            # dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+
+            dispatch_url = f"https://oblutools.com{reverse('dispatch_detail', args=[dispatch.id])}"
+            weight_line = f"\nWeight: {weight_display}" if weight_display else ""
             DispatchWorkflowService.send_threaded_dispatch_email(
                 dispatch=dispatch,
                 body_text=(
