@@ -6502,7 +6502,7 @@ class NotifyWarehouseView(RBACViewMixin, View):
         vendor_names = [s.vendor.name for s in created_shipments if s.source_type == "vendor" and s.vendor]
 
         try:
-            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            dispatch_url = f"https://oblutools.com{reverse('dispatch_detail/', args=[dispatch.id])}"
             if has_warehouse:
                 warehouse_emails = ["warehouse@obluhc.com"]
                 cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com", "accounts@obluhc.com"]
@@ -6677,7 +6677,7 @@ class ApprovePackingView(RBACViewMixin, View):
         try:
             to_emails = ["warehouse@obluhc.com"]
             cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com", "accounts@obluhc.com"]
-            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            dispatch_url = f"https://oblutools.com{reverse('dispatch_detail/', args=[dispatch.id])}"
             DispatchWorkflowService.send_threaded_dispatch_email(
                 dispatch=dispatch,
                 body_text=(
@@ -6735,7 +6735,7 @@ class RejectPackingView(RBACViewMixin, View):
         try:
             to_emails = ["warehouse@obluhc.com"]
             cc_emails = ["abhijay.obluhc@gmail.com", "accounts@obluhc.com", "operations@obluhc.com"]
-            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            dispatch_url = f"https://oblutools.com{reverse('dispatch_detail/', args=[dispatch.id])}"
             DispatchWorkflowService.send_threaded_dispatch_email(
                 dispatch=dispatch,
                 body_text=(
@@ -6824,7 +6824,7 @@ class WarehouseDispatchView(RBACViewMixin, View):
         try:
             to_emails = ["accounts@obluhc.com"]
             cc_emails = ["abhijay.obluhc@gmail.com", "operations@obluhc.com"]
-            dispatch_url = request.build_absolute_uri(reverse("dispatch_detail", args=[dispatch.id]))
+            dispatch_url = f"https://oblutools.com{reverse('dispatch_detail/', args=[dispatch.id])}"
             track_url = wh_shipment.get_tracking_url() if wh_shipment else dispatch.get_primary_tracking_url()
             track_line = f"\nTrack Link: {track_url}" if track_url else ""
             DispatchWorkflowService.send_threaded_dispatch_email(
