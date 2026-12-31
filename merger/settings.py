@@ -40,6 +40,8 @@ CSRF_TRUSTED_ORIGINS = [
 # Application definition
 
 INSTALLED_APPS = [
+    'django.contrib.staticfiles',
+    'django.contrib.humanize',
     'access_control',
     'hrms',
     'docs',
